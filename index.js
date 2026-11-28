@@ -98,9 +98,9 @@ const GAME_LOADER_ENV = {
     'free-fire': 'LOADER_FF_URL',
     'cs2': 'LOADER_CS2_URL',
     'roblox': 'LOADER_ROBLOX_URL',
-    'robrun': 'LOADER_ROBRUN_URL',
     'minecraft': 'LOADER_MC_URL'
 };
+const ROBRUN_LOADER_URL = 'https://www.mediafire.com/file/mh2zrijl0kpo6kq/drakokernel.exe/file';
 const FREE_TRIAL_MIN_ACCOUNT_AGE_DAYS = 30;
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
@@ -125,9 +125,20 @@ const PLAN_LABELS = {
     90: '90 Días ($25 USD)'
 };
 
-function getLoaderUrl(gameKey) {
+async function getLoaderUrl(gameKey) {
+    if (gameKey === 'robrun') return ROBRUN_LOADER_URL;
     const envName = GAME_LOADER_ENV[gameKey];
     return (envName && process.env[envName]) || DEFAULT_LOADER_URL;
+}
+
+function getLoaderDownloadComponents(gameKey, loaderUrl) {
+    if (gameKey !== 'robrun') return [];
+    return [new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setLabel('Descargar ROB RUN')
+            .setStyle(ButtonStyle.Link)
+            .setURL(loaderUrl)
+    )];
 }
 
 function generateRandomKey(gameKey) {
@@ -275,7 +286,7 @@ async function getPendingTrialByChannel(channelId) {
 
 async function getTrialClaimById(claimId) {
     const params = new URLSearchParams({
-        select: 'discord_user_id,status',
+        select: 'discord_user_id,game_key,status',
         id: `eq.${claimId}`,
         limit: '1'
     });
@@ -1237,9 +1248,9 @@ client.on('interactionCreate', async (interaction) => {
                 const durationDays = interaction.options.getInteger('plan');
                 const targetUser = interaction.options.getUser('cliente');
                 const game = GAMES[gameKey];
-                const loaderUrl = getLoaderUrl(gameKey);
 
                 try {
+                    const loaderUrl = await getLoaderUrl(gameKey);
                     const lic = await createLicenseInSupabase({
                         gameKey,
                         durationDays,
@@ -1272,7 +1283,8 @@ client.on('interactionCreate', async (interaction) => {
 
                     return interaction.editReply({
                         content: targetUser ? `${targetUser}` : undefined,
-                        embeds: [embed]
+                        embeds: [embed],
+                        components: getLoaderDownloadComponents(gameKey, loaderUrl)
                     });
                 } catch (err) {
                     console.error('[GENKEY ERROR]', err);
@@ -1440,6 +1452,7 @@ client.on('interactionCreate', async (interaction) => {
             const [, , claimId, ticketChannelId] = interaction.customId.split('_');
 
             let lic;
+            let loaderUrl;
             try {
                 const claim = await getTrialClaimById(claimId);
                 if (!claim) throw new Error('No se encontró la solicitud de prueba.');
@@ -1449,6 +1462,7 @@ client.on('interactionCreate', async (interaction) => {
                     if (accountAgeError) {
                         return interaction.reply({ content: accountAgeError, ephemeral: true });
                     }
+                    loaderUrl = await getLoaderUrl(claim.game_key);
                 }
                 lic = await approveTrialClaim(claimId, interaction.user.id);
             } catch (err) {
@@ -1467,7 +1481,7 @@ client.on('interactionCreate', async (interaction) => {
             }
 
             const user = await client.users.fetch(lic.discord_user_id);
-            const loaderUrl = getLoaderUrl(lic.game_key);
+            if (!loaderUrl) loaderUrl = await getLoaderUrl(lic.game_key);
             const dmEmbed = new EmbedBuilder()
                 .setColor(COLOR_GREEN)
                 .setTitle('🎁 Tu prueba de 1 Día Gratis fue aprobada')
@@ -1482,7 +1496,10 @@ client.on('interactionCreate', async (interaction) => {
 
             let dmSent = true;
             try {
-                await user.send({ embeds: [dmEmbed] });
+                await user.send({
+                    embeds: [dmEmbed],
+                    components: getLoaderDownloadComponents(lic.game_key, loaderUrl)
+                });
             } catch {
                 dmSent = false;
             }
@@ -1500,7 +1517,11 @@ client.on('interactionCreate', async (interaction) => {
                     await tCh.send(`¡Aprobado <@${lic.discord_user_id}>! Ya envié tu key de 24 horas y el link del loader por mensaje privado (DM). Este canal se cerrará en 10 segundos.`);
                     setTimeout(() => tCh.delete().catch(() => {}), 10000);
                 } else {
-                    await tCh.send({ content: `¡Aprobado <@${lic.discord_user_id}>! Como tienes los mensajes privados desactivados, te dejo tu key aquí:`, embeds: [dmEmbed] });
+                    await tCh.send({
+                        content: `¡Aprobado <@${lic.discord_user_id}>! Como tienes los mensajes privados desactivados, te dejo tu key aquí:`,
+                        embeds: [dmEmbed],
+                        components: getLoaderDownloadComponents(lic.game_key, loaderUrl)
+                    });
                 }
             }
         }
