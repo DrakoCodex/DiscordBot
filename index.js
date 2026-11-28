@@ -96,11 +96,11 @@ const GAME_PREFIXES = {
 
 const GAME_LOADER_ENV = {
     'free-fire': 'LOADER_FF_URL',
-    'cs2': 'LOADER_CS2_URL',
     'roblox': 'LOADER_ROBLOX_URL',
     'minecraft': 'LOADER_MC_URL'
 };
 const ROBRUN_LOADER_URL = 'https://www.mediafire.com/file/mh2zrijl0kpo6kq/drakokernel.exe/file';
+const CS2_LOADER_URL = 'https://www.mediafire.com/file/00pqv0g945ym9u0/DrakoExternal.exe/file';
 const FREE_TRIAL_MIN_ACCOUNT_AGE_DAYS = 30;
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
@@ -127,15 +127,21 @@ const PLAN_LABELS = {
 
 async function getLoaderUrl(gameKey) {
     if (gameKey === 'robrun') return ROBRUN_LOADER_URL;
+    if (gameKey === 'cs2') return CS2_LOADER_URL;
     const envName = GAME_LOADER_ENV[gameKey];
     return (envName && process.env[envName]) || DEFAULT_LOADER_URL;
 }
 
 function getLoaderDownloadComponents(gameKey, loaderUrl) {
-    if (gameKey !== 'robrun') return [];
+    const buttonLabels = {
+        robrun: 'Descargar ROB RUN',
+        cs2: 'Descargar CS2'
+    };
+    const label = buttonLabels[gameKey];
+    if (!label) return [];
     return [new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-            .setLabel('Descargar ROB RUN')
+            .setLabel(label)
             .setStyle(ButtonStyle.Link)
             .setURL(loaderUrl)
     )];
