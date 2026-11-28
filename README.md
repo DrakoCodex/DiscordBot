@@ -4,7 +4,7 @@ Bot diseñado para dejar el código público en GitHub y configurar todo desde *
 
 ## Novedades de la v3.5
 - **Roles con colores y jerarquía automática:** `👑 Owner` rojo (Administrador y auto-asignado al dueño), `🛡️ Staff` morado, `🤝 Partner`, `🤖 Bots` azul (auto-asignado a bots), `💎 Clientes` celeste y `Miembro` negro (`hoist: false`, para no clientes).
-- **Área privada `🔒 OWNER · STAFF`:** solo Owner, Staff y el bot pueden verla. Staff puede gestionar los canales de esa categoría y utilizar `🤖｜bot-commands`; ahí puede ejecutar `/genkey`, `/update` y `/setstatus`. `/setup`, revocación, ampliación y reseteo de keys siguen reservados al Owner.
+- **Área privada `🔒 OWNER · STAFF`:** solo Owner, Staff y el bot pueden verla. Staff puede gestionar los canales de esa categoría y utilizar `🤖｜bot-commands`; ahí puede ejecutar `/genkey`, `/update` y `/setstatus`. `/setloader`, `/setup`, revocación, ampliación y reseteo de keys siguen reservados al Owner.
 - **Panel de estado dinámico:** el canal `📊｜status` y cada canal de juego muestran el estado guardado en Supabase; Online usa verde, mantenimiento naranja y desactualizado rojo. El emoji del canal y el acento del panel coinciden con el estado. Compra y prueba se desactivan mientras un juego no esté online.
 - **Sin hilos nuevos:** el bot aplica denegaciones de creación de hilos en las categorías y canales sincronizados. Discord siempre permite eludirlo a miembros con `Administrator`.
 - **`/setup` y `/update` idempotentes:** comprueban categorías, roles y canales existentes; sincronizan los paneles y eliminan clones de juegos solo dentro de `🛒 TIENDA · SHOP`, y se ejecutan también al arrancar el bot.
@@ -21,6 +21,12 @@ Owner o Staff pueden actualizar el estado desde `🤖｜bot-commands`, dentro de
 
 La migración `migrations/20261124030000_game_statuses.sql` crea `game_statuses` con clave por servidor y juego, validación de valores y RLS habilitado. Solo el rol `service_role` tiene acceso a la tabla.
 
+## Enlaces de descarga por juego
+
+Solo el Owner puede ejecutar `/setloader` desde la categoría privada `🔒 OWNER · STAFF`. Selecciona uno de los cinco juegos e indica una URL HTTPS para guardar el enlace, o escribe `off` para desactivar las descargas de ese juego. La configuración se guarda por servidor en `game_loaders`; si no existe un override, se mantienen los enlaces predeterminados. `/genkey` y la aprobación de pruebas gratuitas incluyen un botón de descarga cuando el enlace está activo.
+
+La migración `migrations/20261128030000_game_loaders.sql` crea `game_loaders`, activa RLS y limita el acceso de la tabla al rol `service_role`.
+
 ## Imágenes y assets
 Los banners de bienvenida, guía, compra y reglas están incluidos en `assets/` y se sirven desde `/assets/` en el servicio web de Render. Render proporciona la base pública automáticamente; se puede sobrescribir con `PUBLIC_ASSET_BASE_URL`. Las imágenes de productos siguen configurándose con URLs de `.env.example`.
 
@@ -33,7 +39,7 @@ La aprobación usa la función SQL `approve_trial`, que crea la licencia y marca
 Para desplegar una copia nueva:
 
 1. Crea la tabla `licenses` con las columnas que usa el bot (`id`, `key`, `game`, `duration_days`, `status`, `discord_user_id`, `hwid`, `activated_at`, `expires_at` y `created_at`).
-2. Ejecuta las migraciones de `migrations/` en el proyecto Supabase (incluye `trial_claims` y `game_statuses`).
+2. Ejecuta las migraciones de `migrations/` en el proyecto Supabase (incluye `trial_claims`, `game_statuses` y `game_loaders`).
 3. Configura `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` únicamente en Render. Nunca publiques la clave `service_role` en GitHub, el navegador o el loader.
 4. Configura las URLs de los loaders y las imágenes indicadas en `.env.example`.
 
@@ -45,10 +51,11 @@ Las acciones sensibles requieren el rol exacto `👑 Owner` o ser el dueño del 
 
 Solo Owner puede:
 
+- Ejecutar `/setloader juego:<juego> enlace:<URL HTTPS|off>` para cambiar o desactivar el enlace de descarga de un juego en este servidor.
 - Ejecutar `/resethwid`.
 - Ejecutar `/revoke key:<key>` para bloquear una licencia.
 - Ejecutar `/adddays key:<key> dias:<cantidad>` para ampliar una licencia entre 1 y 3650 días.
 
-Owner y Staff pueden ejecutar `/genkey` desde la categoría privada. Owner y Staff pueden ejecutar `/update` desde esa categoría; solo Owner puede ejecutar `/setup`. Staff puede gestionar los canales de la categoría, pero no recibe permisos globales de Administrador.
+Owner y Staff pueden ejecutar `/genkey` desde la categoría privada. Owner y Staff pueden ejecutar `/update` desde esa categoría; solo Owner puede ejecutar `/setup` y `/setloader`. Staff puede gestionar los canales de la categoría, pero no recibe permisos globales de Administrador.
 
 Owner y Staff pueden aprobar o rechazar pruebas gratuitas y cerrar tickets. `/revoke` cambia el estado de la licencia a `banned`. `/adddays` aumenta `duration_days` y, si la licencia ya estaba activada, también extiende `expires_at`. Una licencia revocada no se puede ampliar con ese comando.

@@ -125,7 +125,11 @@ const PLAN_LABELS = {
     90: '90 Días ($25 USD)'
 };
 
-async function getLoaderUrl(gameKey) {
+async function getLoaderUrl(gameKey, guildId) {
+    if (guildId) {
+        const override = await loadGameLoaderOverride(guildId, gameKey);
+        if (override) return override.enabled ? override.url : null;
+    }
     if (gameKey === 'robrun') return ROBRUN_LOADER_URL;
     if (gameKey === 'cs2') return CS2_LOADER_URL;
     const envName = GAME_LOADER_ENV[gameKey];
@@ -134,11 +138,14 @@ async function getLoaderUrl(gameKey) {
 
 function getLoaderDownloadComponents(gameKey, loaderUrl) {
     const buttonLabels = {
+        'free-fire': 'Descargar Free Fire',
         robrun: 'Descargar ROB RUN',
-        cs2: 'Descargar CS2'
+        cs2: 'Descargar CS2',
+        roblox: 'Descargar Roblox',
+        minecraft: 'Descargar Minecraft'
     };
     const label = buttonLabels[gameKey];
-    if (!label) return [];
+    if (!label || !loaderUrl) return [];
     return [new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setLabel(label)
@@ -260,6 +267,34 @@ async function saveGameStatus({ guildId, gameKey, status, note, userId }) {
             game_key: gameKey,
             status,
             note: String(note || '').trim().slice(0, 200),
+            updated_by: userId,
+            updated_at: new Date().toISOString()
+        })
+    });
+    return Array.isArray(rows) ? rows[0] : rows;
+}
+
+async function loadGameLoaderOverride(guildId, gameKey) {
+    const params = new URLSearchParams({
+        select: 'url,enabled',
+        guild_id: `eq.${guildId}`,
+        game_key: `eq.${gameKey}`,
+        limit: '1'
+    });
+    const rows = await supabaseRequest(`/rest/v1/game_loaders?${params}`);
+    return Array.isArray(rows) ? rows[0] || null : null;
+}
+
+async function saveGameLoaderOverride({ guildId, gameKey, url, enabled, userId }) {
+    if (!Object.hasOwn(GAMES, gameKey)) throw new Error('Juego no válido.');
+    const rows = await supabaseRequest('/rest/v1/game_loaders?on_conflict=guild_id,game_key', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify({
+            guild_id: guildId,
+            game_key: gameKey,
+            url,
+            enabled,
             updated_by: userId,
             updated_at: new Date().toISOString()
         })
@@ -823,6 +858,29 @@ const commands = [
         ),
 
     new SlashCommandBuilder()
+        .setName('setloader')
+        .setDescription('Configura o desactiva el enlace de descarga de un juego (solo Owner)')
+        .addStringOption(opt =>
+            opt.setName('juego')
+                .setDescription('Juego cuyo loader quieres configurar')
+                .setRequired(true)
+                .addChoices(
+                    { name: 'Free Fire', value: 'free-fire' },
+                    { name: 'Counter-Strike 2', value: 'cs2' },
+                    { name: 'Roblox', value: 'roblox' },
+                    { name: 'ROB RUN', value: 'robrun' },
+                    { name: 'Minecraft Java', value: 'minecraft' }
+                )
+        )
+        .addStringOption(opt =>
+            opt.setName('enlace')
+                .setDescription('Enlace HTTPS del archivo, o escribe off para desactivarlo')
+                .setMinLength(3)
+                .setMaxLength(500)
+                .setRequired(true)
+        ),
+
+    new SlashCommandBuilder()
         .setName('genkey')
         .setDescription('Genera una key en Supabase segun juego y plan y la entrega con el link del loader')
         .addStringOption(opt =>
@@ -907,7 +965,7 @@ client.once('clientReady', async () => {
                 Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID),
                 { body: commands }
             );
-            console.log('[BOT] Slash commands registrados (/setup, /update, /setstatus, /genkey, /resethwid, /revoke, /adddays).');
+            console.log('[BOT] Slash commands registrados (/setup, /update, /setstatus, /setloader, /genkey, /resethwid, /revoke, /adddays).');
         } catch (err) {
             console.error('[ERROR] Registrando comandos:', err);
         }
@@ -1159,7 +1217,7 @@ async function createGeneralTicket(interaction, tipo, gameKey = null) {
                 ? `Hola ${interaction.user}, indícanos los datos de tu pedido:\n\n` +
                   gameLine +
                   `• **Plan:** 1 Día ($1.50) · 7 Días ($6) · 30 Días ($12) · 90 Días ($25)\n` +
-                  `• **Método de pago:** Yape / Plin / Binance Pay / PayPal\n\n` +
+                  `• **Método de pago:** Yape / Plin / Binance Pay\n\n` +
                   `Un administrador te atenderá en breve.`
                 : `Hola ${interaction.user}, cuéntanos en qué podemos ayudarte (instalación, licencia, dudas o soporte técnico) y adjunta capturas si es necesario.`
         );
@@ -1242,6 +1300,49 @@ client.on('interactionCreate', async (interaction) => {
                 }
             }
 
+            if (interaction.commandName === 'setloader') {
+                if (!isOwner(interaction)) {
+                    return interaction.reply({ content: 'Solo el Owner puede configurar enlaces de descarga.', ephemeral: true });
+                }
+                if (!isStaffOpsChannel(interaction)) {
+                    return interaction.reply({ content: `Usa /setloader dentro de la categoría privada ${STAFF_CATEGORY_NAME}.`, ephemeral: true });
+                }
+
+                const gameKey = interaction.options.getString('juego');
+                const rawLink = interaction.options.getString('enlace').trim();
+                const enabled = rawLink.toLowerCase() !== 'off';
+                let url = null;
+                if (enabled) {
+                    try {
+                        const parsed = new URL(rawLink);
+                        if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
+                            throw new Error('invalid URL');
+                        }
+                        url = parsed.toString();
+                    } catch {
+                        return interaction.reply({ content: 'Enlace inválido. Usa una URL HTTPS válida o escribe `off` para desactivar la descarga.', ephemeral: true });
+                    }
+                }
+
+                await interaction.deferReply({ ephemeral: true });
+                try {
+                    await saveGameLoaderOverride({
+                        guildId: interaction.guildId,
+                        gameKey,
+                        url,
+                        enabled,
+                        userId: interaction.user.id
+                    });
+                    return interaction.editReply(enabled
+                        ? `✅ Enlace de descarga actualizado para **${GAMES[gameKey].name}**: ${url}`
+                        : `🚫 Descarga desactivada para **${GAMES[gameKey].name}**. Escribe un enlace HTTPS con /setloader para volver a activarla.`
+                    );
+                } catch (err) {
+                    console.error('[SETLOADER ERROR]', err);
+                    return interaction.editReply('❌ No se pudo guardar el enlace en Supabase. Inténtalo de nuevo.');
+                }
+            }
+
             if (interaction.commandName === 'genkey') {
                 if (!isOwnerOrStaff(interaction)) {
                     return interaction.reply({ content: 'Solo Owner o Staff pueden generar licencias.', ephemeral: true });
@@ -1256,7 +1357,7 @@ client.on('interactionCreate', async (interaction) => {
                 const game = GAMES[gameKey];
 
                 try {
-                    const loaderUrl = await getLoaderUrl(gameKey);
+                    const loaderUrl = await getLoaderUrl(gameKey, interaction.guildId);
                     const lic = await createLicenseInSupabase({
                         gameKey,
                         durationDays,
@@ -1280,7 +1381,7 @@ client.on('interactionCreate', async (interaction) => {
                             `**🎮 Juego:** ${game.name} (\`${game.type}\`)\n` +
                             `**⏳ Plan:** ${PLAN_LABELS[durationDays] || `${durationDays} días`}\n` +
                             `**🔑 Tu Key:**\n\`\`\`${lic.key}\`\`\`\n` +
-                            `**📥 Descargar Loader:** ${loaderUrl}\n\n` +
+                            `${loaderUrl ? `**📥 Descargar Loader:** ${loaderUrl}` : '**📥 Loader:** Descarga desactivada por Owner.'}\n\n` +
                             `• Los días empiezan a contar desde que activas la key por primera vez.\n` +
                             `• \`1 key = 1 PC\` (bloqueo automático por HWID).`
                         )
@@ -1379,7 +1480,6 @@ client.on('interactionCreate', async (interaction) => {
                     `**Métodos aceptados en ticket:**\n` +
                     `• **Yape / Plin** (Perú - al instante)\n` +
                     `• **Binance Pay** (USDT sin comisión)\n` +
-                    `• **PayPal** (Internacional)\n` +
                     `• **Cripto / Transferencia**`
                 );
             return interaction.reply({ embeds: [embed], ephemeral: true });
@@ -1468,7 +1568,7 @@ client.on('interactionCreate', async (interaction) => {
                     if (accountAgeError) {
                         return interaction.reply({ content: accountAgeError, ephemeral: true });
                     }
-                    loaderUrl = await getLoaderUrl(claim.game_key);
+                    loaderUrl = await getLoaderUrl(claim.game_key, interaction.guildId);
                 }
                 lic = await approveTrialClaim(claimId, interaction.user.id);
             } catch (err) {
@@ -1487,7 +1587,7 @@ client.on('interactionCreate', async (interaction) => {
             }
 
             const user = await client.users.fetch(lic.discord_user_id);
-            if (!loaderUrl) loaderUrl = await getLoaderUrl(lic.game_key);
+            if (!loaderUrl) loaderUrl = await getLoaderUrl(lic.game_key, interaction.guildId);
             const dmEmbed = new EmbedBuilder()
                 .setColor(COLOR_GREEN)
                 .setTitle('🎁 Tu prueba de 1 Día Gratis fue aprobada')
@@ -1495,7 +1595,7 @@ client.on('interactionCreate', async (interaction) => {
                     `Gracias por suscribirte y apoyar a **DrakoStore**.\n\n` +
                     `**🎮 Juego:** ${GAMES[lic.game_key].name} (${GAMES[lic.game_key].type})\n` +
                     `**🔑 Tu Key (24 horas):**\n\`\`\`${lic.key}\`\`\`\n` +
-                    `**📥 Descargar Loader:** ${loaderUrl}\n\n` +
+                    `${loaderUrl ? `**📥 Descargar Loader:** ${loaderUrl}` : '**📥 Loader:** Descarga desactivada por Owner.'}\n\n` +
                     `Renueva desde **$1.50 USD** en ${WEB_URL}/juego?id=${lic.game_key}`
                 )
                 .setTimestamp();
@@ -2140,7 +2240,7 @@ async function syncServer(guild) {
         {
             type: 10,
             content:
-                `**💳 Métodos aceptados:** Yape · Plin · Binance Pay (USDT) · PayPal\n` +
+                `**💳 Métodos aceptados:** Yape · Plin · Binance Pay (USDT)\n` +
                 `**📋 Paso a paso:** Entra al canal del juego o a ${chSupport}, abre tu ticket, envía el comprobante y recibe tu key al instante.`
         },
         { type: 14, divider: true, spacing: 1 },
@@ -2293,7 +2393,7 @@ async function syncServer(guild) {
                 `🎁 **¿Quieres 1 Día Gratis?**\n` +
                 `Presiona **Pedir 1 Día Gratis**, elige tu juego y sube tu captura siguiendo nuestras redes y dando like. Al aprobarse, **el bot te enviará la key por privado**.\n\n` +
                 `🛒 **¿Listo para comprar?**\n` +
-                `Presiona **Ticket de Compra** para pagar con Yape, Plin, Binance o PayPal.\n\n` +
+                `Presiona **Ticket de Compra** para pagar con Yape, Plin, Binance.\n\n` +
                 `🛠️ **¿Necesitas ayuda técnica?**\n` +
                 `Presiona **Soporte Técnico** y un administrador te asistirá.`
         },
