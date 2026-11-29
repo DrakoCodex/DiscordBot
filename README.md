@@ -36,6 +36,8 @@ El límite de **una prueba aprobada por usuario y servidor** se guarda en Supaba
 
 La aprobación usa la función SQL `approve_trial`, que crea la licencia y marca la solicitud como aprobada dentro de una operación atómica. Si el bot se reinicia, las solicitudes pendientes y las pruebas aprobadas permanecen registradas.
 
+Owner o Staff también pueden usar `/generarprueba` dentro de un ticket para emitir la prueba al usuario que lo abrió; los tickets existentes se identifican por sus permisos de miembro y los nuevos guardan al autor en el topic. En tickets de prueba el juego se infiere; en compra/soporte se indica `juego:<juego>` cuando no hay juego guardado. El comando conserva la validación de antigüedad mínima de 30 días y el límite atómico de una prueba por usuario y servidor. Envía la key por DM o la deja en el ticket si los DMs están cerrados; si ya estaba aprobada, reenvía la misma key en vez de crear otra.
+
 Para desplegar una copia nueva:
 
 1. Crea la tabla `licenses` con las columnas que usa el bot (`id`, `key`, `game`, `duration_days`, `status`, `discord_user_id`, `hwid`, `activated_at`, `expires_at` y `created_at`).
@@ -58,4 +60,4 @@ Solo Owner puede:
 
 Owner y Staff pueden ejecutar `/genkey` desde la categoría privada. Owner y Staff pueden ejecutar `/update` desde esa categoría; solo Owner puede ejecutar `/setup` y `/setloader`. Staff puede gestionar los canales de la categoría, pero no recibe permisos globales de Administrador.
 
-Owner y Staff pueden aprobar o rechazar pruebas gratuitas y cerrar tickets. `/revoke` cambia el estado de la licencia a `banned`. `/adddays` aumenta `duration_days` y, si la licencia ya estaba activada, también extiende `expires_at`. Una licencia revocada no se puede ampliar con ese comando.
+Owner y Staff pueden aprobar o rechazar pruebas gratuitas, ejecutar `/generarprueba` dentro de un ticket y cerrar tickets. `/revoke` cambia el estado de la licencia a `banned`. `/adddays` aumenta `duration_days` y, si la licencia ya estaba activada, también extiende `expires_at`. Una licencia revocada no se puede ampliar con ese comando.

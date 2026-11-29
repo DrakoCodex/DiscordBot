@@ -325,6 +325,16 @@ async function getPendingTrialByChannel(channelId) {
     return Array.isArray(rows) ? rows[0] || null : null;
 }
 
+async function getTrialClaimByChannel(channelId) {
+    const params = new URLSearchParams({
+        select: 'id,guild_id,discord_user_id,game_key,status,ticket_channel_id',
+        ticket_channel_id: `eq.${channelId}`,
+        limit: '1'
+    });
+    const rows = await supabaseRequest(`/rest/v1/trial_claims?${params}`);
+    return Array.isArray(rows) ? rows[0] || null : null;
+}
+
 async function getTrialClaimById(claimId) {
     const params = new URLSearchParams({
         select: 'discord_user_id,game_key,status',
@@ -881,6 +891,22 @@ const commands = [
         ),
 
     new SlashCommandBuilder()
+        .setName('generarprueba')
+        .setDescription('Emite o reenvía la prueba gratis de 1 día al autor de este ticket')
+        .addStringOption(opt =>
+            opt.setName('juego')
+                .setDescription('Juego (opcional si este ticket ya identifica el juego)')
+                .setRequired(false)
+                .addChoices(
+                    { name: 'Free Fire', value: 'free-fire' },
+                    { name: 'Counter-Strike 2', value: 'cs2' },
+                    { name: 'Roblox', value: 'roblox' },
+                    { name: 'ROB RUN', value: 'robrun' },
+                    { name: 'Minecraft Java', value: 'minecraft' }
+                )
+        ),
+
+    new SlashCommandBuilder()
         .setName('genkey')
         .setDescription('Genera una key en Supabase segun juego y plan y la entrega con el link del loader')
         .addStringOption(opt =>
@@ -965,7 +991,7 @@ client.once('clientReady', async () => {
                 Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID),
                 { body: commands }
             );
-            console.log('[BOT] Slash commands registrados (/setup, /update, /setstatus, /setloader, /genkey, /resethwid, /revoke, /adddays).');
+            console.log('[BOT] Slash commands registrados (/setup, /update, /setstatus, /setloader, /generarprueba, /genkey, /resethwid, /revoke, /adddays).');
         } catch (err) {
             console.error('[ERROR] Registrando comandos:', err);
         }
@@ -1131,6 +1157,34 @@ function getFreeTrialAccountAgeError(user, now = Date.now()) {
     return `❌ Para solicitar la prueba gratis, tu cuenta de Discord debe tener al menos ${FREE_TRIAL_MIN_ACCOUNT_AGE_DAYS} días. Podrás solicitarla <t:${Math.floor(eligibleAt / 1000)}:R>.`;
 }
 
+function getTicketOpenerId(channel) {
+    const topicMatch = /(?:^|;)drako-ticket-owner=(\d{17,20})(?:;|$)/.exec(channel?.topic || '');
+    if (topicMatch) return topicMatch[1];
+
+    const memberOverwrites = [...(channel?.permissionOverwrites?.cache?.values?.() || [])]
+        .filter(overwrite =>
+            overwrite.type === 1 &&
+            overwrite.id !== channel.guild?.id &&
+            overwrite.id !== client.user?.id &&
+            overwrite.allow.has(PermissionFlagsBits.ViewChannel)
+        );
+    return memberOverwrites.length === 1 ? memberOverwrites[0].id : null;
+}
+
+function getTicketGameKey(channel) {
+    const match = /(?:^|;)game=([a-z-]+)(?:;|$)/.exec(channel?.topic || '');
+    return match && Object.hasOwn(GAMES, match[1]) ? match[1] : null;
+}
+
+function isDrakoTicketChannel(channel) {
+    if (!channel || channel.type !== ChannelType.GuildText) return false;
+    if (String(channel.topic || '').includes('drako-ticket-owner=')) return true;
+    return Boolean(
+        channel.parent?.name?.includes('COMUNIDAD') &&
+        /^(prueba|compra|soporte)-/.test(channel.name || '')
+    );
+}
+
 async function createTrialTicket(interaction, gameKey) {
     const game = GAMES[gameKey];
     const guild = interaction.guild;
@@ -1153,6 +1207,7 @@ async function createTrialTicket(interaction, gameKey) {
 
     const ticketChannel = await guild.channels.create({
         name: `prueba-${interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)}`,
+        topic: `drako-ticket-owner=${interaction.user.id};kind=trial;game=${gameKey}`,
         type: ChannelType.GuildText,
         parent: category?.id,
         permissionOverwrites: [
@@ -1194,6 +1249,7 @@ async function createGeneralTicket(interaction, tipo, gameKey = null) {
     const prefix = tipo === 'compra' ? 'compra' : 'soporte';
     const ticketChannel = await guild.channels.create({
         name: `${prefix}-${interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)}`,
+        topic: `drako-ticket-owner=${interaction.user.id};kind=${tipo}${gameKey ? `;game=${gameKey}` : ''}`,
         type: ChannelType.GuildText,
         parent: category?.id,
         permissionOverwrites: [
@@ -1340,6 +1396,118 @@ client.on('interactionCreate', async (interaction) => {
                 } catch (err) {
                     console.error('[SETLOADER ERROR]', err);
                     return interaction.editReply('❌ No se pudo guardar el enlace en Supabase. Inténtalo de nuevo.');
+                }
+            }
+
+            if (interaction.commandName === 'generarprueba') {
+                if (!isOwnerOrStaff(interaction)) {
+                    return interaction.reply({ content: 'Solo Owner o Staff pueden generar pruebas gratis.', ephemeral: true });
+                }
+                if (!isDrakoTicketChannel(interaction.channel)) {
+                    return interaction.reply({ content: 'Usa /generarprueba dentro de un ticket de compra, soporte o prueba gratis.', ephemeral: true });
+                }
+
+                await interaction.deferReply({ ephemeral: true });
+                try {
+                    const ticketChannel = interaction.channel;
+                    const openerId = getTicketOpenerId(ticketChannel);
+                    if (!openerId) {
+                        return interaction.editReply('No pude identificar con seguridad quién abrió este ticket. No se generó ninguna licencia.');
+                    }
+
+                    const opener = await client.users.fetch(openerId);
+                    const accountAgeError = getFreeTrialAccountAgeError(opener);
+                    if (accountAgeError) {
+                        await ticketChannel.send(`${opener}, no se puede emitir la prueba gratis: tu cuenta de Discord debe tener al menos ${FREE_TRIAL_MIN_ACCOUNT_AGE_DAYS} días.`).catch(() => {});
+                        return interaction.editReply(`No se generó ninguna licencia. ${accountAgeError}`);
+                    }
+
+                    const linkedClaim = await getTrialClaimByChannel(ticketChannel.id);
+                    const activeLinkedClaim = linkedClaim && ['pending', 'approved'].includes(linkedClaim.status)
+                        ? linkedClaim
+                        : null;
+                    if (activeLinkedClaim && (
+                        activeLinkedClaim.guild_id !== interaction.guildId ||
+                        activeLinkedClaim.discord_user_id !== openerId
+                    )) {
+                        return interaction.editReply('El ticket está vinculado a una solicitud de otra persona o servidor; no se generó ninguna licencia.');
+                    }
+
+                    const requestedGame = interaction.options.getString('juego');
+                    const inferredGame = activeLinkedClaim?.game_key || getTicketGameKey(ticketChannel);
+                    if (requestedGame && inferredGame && requestedGame !== inferredGame) {
+                        return interaction.editReply(`Este ticket corresponde a **${GAMES[inferredGame].name}**. No se generó una prueba para otro juego.`);
+                    }
+                    const gameKey = inferredGame || requestedGame;
+                    if (!gameKey || !Object.hasOwn(GAMES, gameKey)) {
+                        return interaction.editReply('Indica la opción `juego` para emitir la prueba gratis en este ticket.');
+                    }
+
+                    const claim = await createTrialClaim(interaction.guildId, openerId, gameKey);
+                    if (!claim?.claim_id) throw new Error('Supabase no devolvió el identificador de la solicitud.');
+                    if (claim.claim_game_key !== gameKey) {
+                        return interaction.editReply(`Esta persona ya usó o tiene una prueba gratis de **${GAMES[claim.claim_game_key]?.name || claim.claim_game_key}**. No se generó otra.`);
+                    }
+                    if (!['pending', 'approved'].includes(claim.claim_status)) {
+                        return interaction.editReply(`No se puede emitir la prueba porque la solicitud está en estado \`${claim.claim_status}\`.`);
+                    }
+
+                    if (claim.claim_status === 'pending') {
+                        const statuses = await loadGameStatuses(interaction.guildId);
+                        const status = statuses[gameKey]?.status || 'online';
+                        if (status !== 'online') {
+                            const statusInfo = GAME_STATUSES[status] || GAME_STATUSES.maintenance;
+                            return interaction.editReply(`${statusInfo.emoji} No se emitió la prueba: **${GAMES[gameKey].name}** está ${statusInfo.label.toLowerCase()}.`);
+                        }
+                    }
+
+                    const license = await approveTrialClaim(claim.claim_id, interaction.user.id);
+                    if (license.discord_user_id !== openerId || license.game_key !== gameKey) {
+                        throw new Error('La licencia devuelta no coincide con el autor del ticket y el juego elegido.');
+                    }
+
+                    const loaderUrl = await getLoaderUrl(gameKey, interaction.guildId);
+                    const dmEmbed = new EmbedBuilder()
+                        .setColor(COLOR_GREEN)
+                        .setTitle(license.result_status === 'already_approved'
+                            ? '🔁 Reenvío de tu prueba gratis de 1 día'
+                            : '🎁 Tu prueba gratis de 1 día fue generada')
+                        .setDescription(
+                            `Prueba para **${GAMES[gameKey].name}** (${GAMES[gameKey].type}).\n\n` +
+                            `**🔑 Tu Key (24 horas):**\n\`\`\`${license.key}\`\`\`\n` +
+                            `${loaderUrl ? `**📥 Descargar Loader:** ${loaderUrl}` : '**📥 Loader:** Descarga desactivada por Owner.'}\n\n` +
+                            `Los días empiezan a contar al activar la key por primera vez. Una key solo admite una PC (HWID).`
+                        )
+                        .setFooter({ text: 'DrakoStore • Prueba gratis de 1 día' })
+                        .setTimestamp();
+                    const messagePayload = {
+                        embeds: [dmEmbed],
+                        components: getLoaderDownloadComponents(gameKey, loaderUrl)
+                    };
+
+                    let dmSent = true;
+                    try {
+                        await opener.send(messagePayload);
+                    } catch {
+                        dmSent = false;
+                    }
+
+                    if (dmSent) {
+                        await ticketChannel.send(`✅ ${opener}, te envié por mensaje privado tu prueba gratis de **${GAMES[gameKey].name}**.`).catch(() => {});
+                    } else {
+                        await ticketChannel.send({
+                            content: `${opener}, no pude enviarte un DM; aquí tienes tu prueba gratis:`,
+                            ...messagePayload
+                        });
+                    }
+
+                    return interaction.editReply(dmSent
+                        ? `✅ ${license.result_status === 'already_approved' ? 'Reenvié la key existente' : 'Generé y envié la key'} de **${GAMES[gameKey].name}** a <@${openerId}> por DM.`
+                        : `✅ ${license.result_status === 'already_approved' ? 'Recuperé la key existente' : 'Generé la key'} de **${GAMES[gameKey].name}** y la dejé en este ticket porque los DMs están cerrados.`
+                    );
+                } catch (err) {
+                    console.error('[GENERARPRUEBA ERROR]', err);
+                    return interaction.editReply('❌ No se pudo generar o entregar la prueba. La solicitud se conserva para poder volver a intentarlo; revisa los logs del bot.');
                 }
             }
 
