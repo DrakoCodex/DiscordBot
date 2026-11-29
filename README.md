@@ -10,7 +10,7 @@ Bot diseñado para dejar el código público en GitHub y configurar todo desde *
 - **`/setup` y `/update` idempotentes:** comprueban categorías, roles y canales existentes; sincronizan los paneles y eliminan clones de juegos solo dentro de `🛒 TIENDA · SHOP`, y se ejecutan también al arrancar el bot.
 - **Canales de Tienda profesionales:** Cada juego tiene espacio para **Banner/GIF superior**, descripción, estado con hora dinámica, lista de funciones, bloque de precios (`$1.50`, `$6`, `$12`, `$25`), **captura del menú abajo** y 4 botones interactivos (`Comprar`, `Prueba gratis`, `Funciones`, `Pagos`).
 - **Tipos de productos:** Free Fire, Counter-Strike 2 y Roblox se muestran como External; ROB RUN y Minecraft Java siguen como Kernel, incluyendo opciones de `/genkey` y los grupos del panel.
-- **Avisos de mantenimiento:** al cambiar un juego a mantenimiento con `/setstatus`, publica una sola vez en `📢｜announcements` con `@everyone` y el texto “está en mantenimiento hasta nuevo aviso”. Cambiar únicamente la nota no repite el aviso.
+- **Avisos de estado bilingües:** cuando `/setstatus` cambia un juego a mantenimiento, desactualizado o disponible, publica el aviso en español e inglés en `🚀｜updates`, con la firma **DrakoStore • by Drako**. El cambio a mantenimiento conserva además el aviso único con `@everyone` en `📢｜announcements`; editar solo la nota no vuelve a notificar.
 - **Guía VIP (`📖｜guide`):** Formato completo para clientes en Windows (External y Kernel) con banner superior y botón directo de Ticket de Soporte.
 - **Canal de voz 24/7 (`🟢 Soporte en línea`):** Bloqueado para usuarios, el bot se mantiene conectado permanentemente.
 - **Sistema de 1 Día Gratis:** Detecta la captura en el ticket, la envía a `#staff-aprobaciones` y al aprobar manda la key por DM.
@@ -34,7 +34,7 @@ Los banners de bienvenida, guía, compra y reglas están incluidos en `assets/` 
 
 El límite de **una prueba aprobada por usuario y servidor** se guarda en Supabase; no depende de la memoria del proceso de Render. La migración `migrations/20261123030500_trial_claims.sql` crea la tabla `trial_claims`, activa RLS y añade índices únicos para impedir duplicados incluso si dos administradores aprueban al mismo tiempo.
 
-La aprobación usa la función SQL `approve_trial`, que crea la licencia y marca la solicitud como aprobada dentro de una operación atómica. Si el bot se reinicia, las solicitudes pendientes y las pruebas aprobadas permanecen registradas.
+La aprobación usa la función SQL `approve_trial`, que crea la licencia y marca la solicitud como aprobada dentro de una operación atómica. Si el bot se reinicia, las solicitudes pendientes y las pruebas aprobadas permanecen registradas. El bot busca licencias vencidas al arrancar y luego cada hora; al vencer `expires_at`, elimina la licencia de Supabase y conserva el historial de prueba, desvinculando su `license_id` opcional.
 
 Owner o Staff también pueden usar `/generarprueba` dentro de un ticket para emitir la prueba al usuario que lo abrió; los tickets existentes se identifican por sus permisos de miembro y los nuevos guardan al autor en el topic. En tickets de prueba el juego se infiere; en compra/soporte se indica `juego:<juego>` cuando no hay juego guardado. El comando conserva la validación de antigüedad mínima de 30 días y el límite atómico de una prueba por usuario y servidor. Envía la key por DM o la deja en el ticket si los DMs están cerrados; si ya estaba aprobada, reenvía la misma key en vez de crear otra.
 

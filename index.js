@@ -243,6 +243,35 @@ async function supabaseRequest(path, options = {}) {
     return text ? JSON.parse(text) : null;
 }
 
+let expiredLicenseCleanupInProgress = false;
+async function cleanupExpiredLicenses() {
+    if (expiredLicenseCleanupInProgress || !SUPABASE_SERVICE_ROLE_KEY) return 0;
+    expiredLicenseCleanupInProgress = true;
+    let deleted = 0;
+    try {
+        while (true) {
+            const now = encodeURIComponent(new Date().toISOString());
+            const expired = await supabaseRequest(`/rest/v1/licenses?select=id&expires_at=lte.${now}&limit=100`);
+            const ids = (Array.isArray(expired) ? expired : []).map(row => row.id).filter(Boolean);
+            if (ids.length === 0) break;
+            const idFilter = `in.(${ids.join(',')})`;
+            // Preserve trial history while clearing its optional license reference.
+            await supabaseRequest(`/rest/v1/trial_claims?license_id=${encodeURIComponent(idFilter)}`, {
+                method: 'PATCH', body: JSON.stringify({ license_id: null })
+            });
+            const removed = await supabaseRequest(`/rest/v1/licenses?id=${encodeURIComponent(idFilter)}&select=id`, {
+                method: 'DELETE', headers: { Prefer: 'return=representation' }
+            });
+            deleted += Array.isArray(removed) ? removed.length : ids.length;
+            if (ids.length < 100) break;
+        }
+        if (deleted) console.log(`[LICENSE CLEANUP] Eliminadas ${deleted} licencias vencidas.`);
+        return deleted;
+    } finally {
+        expiredLicenseCleanupInProgress = false;
+    }
+}
+
 async function loadGameStatuses(guildId) {
     const defaults = Object.fromEntries(Object.keys(GAMES).map(gameKey => [gameKey, {
         status: 'online', note: '', updated_by: null, updated_at: null
@@ -506,6 +535,35 @@ async function sendMaintenanceAnnouncement(guild, gameKey, note = '', channelNam
     await channel.send({ content: `@everyone ⚠️ **${game.name} está en mantenimiento hasta nuevo aviso.**${safeNote ? `\n${safeNote}` : ''}`, allowedMentions: { parse: ['everyone'] } });
 }
 
+async function sendGameStatusUpdate(guild, gameKey, status, note = '') {
+    const game = GAMES[gameKey];
+    if (!game) throw new Error('Juego no válido.');
+    await guild.channels.fetch();
+    const channelNames = ['🚀｜updates', '📢｜updates', 'updates'];
+    const channel = guild.channels.cache.find(ch => ch.type === ChannelType.GuildText && channelNames.includes(ch.name));
+    if (!channel) throw new Error('No se encontró el canal de actualizaciones.');
+    const safeNote = String(note || '').trim().slice(0, 200).replace(/@/g, '@\u200b');
+    const details = safeNote ? `\n${safeNote}` : '';
+    let message;
+    let color;
+    if (status === 'maintenance') {
+        message = `⚠️ **${game.name} está en mantenimiento hasta nuevo aviso.** DrakoStore puede no estar disponible mientras trabajamos en el servicio.${details}\n\nEN: ⚠️ **${game.name} is under maintenance until further notice.** DrakoStore may be unavailable while we work on the service.${details}`;
+        color = GAME_STATUSES.maintenance.color;
+    } else if (status === 'outdated') {
+        message = `⚠️ **${game.name} se actualizó.** DrakoStore puede no funcionar hasta que publiquemos una actualización. Avisaremos aquí cuando esté listo.${details}\n\nEN: ⚠️ **${game.name} got an update.** DrakoStore may not work until we release an update. We'll let you know here when it's ready.${details}`;
+        color = GAME_STATUSES.outdated.color;
+    } else {
+        message = `✅ **${game.name} ya está disponible.** DrakoStore está actualizado y listo para usar.${details}\n\nEN: ✅ **${game.name} is available again.** DrakoStore is up to date and ready to use.${details}`;
+        color = GAME_STATUSES.online.color;
+    }
+    const embed = new EmbedBuilder()
+        .setDescription(message)
+        .setColor(color)
+        .setFooter({ text: 'DrakoStore • by Drako' })
+        .setTimestamp();
+    await channel.send({ embeds: [embed] });
+}
+
 const gameStatusQueues = new Map();
 const pendingMaintenanceAnnouncements = new Set();
 async function withGameStatusLock(key, operation) {
@@ -532,6 +590,11 @@ async function updateGameStatus(guild, { gameKey, status, note, userId, announce
         if (status === 'maintenance' && previous !== 'maintenance') pendingMaintenanceAnnouncements.add(lockKey);
         if (status !== 'maintenance') pendingMaintenanceAnnouncements.delete(lockKey);
         await refreshStatusPanels(guild, statuses, gameKey);
+        if (status !== previous) {
+            await sendGameStatusUpdate(guild, gameKey, status, note).catch(err => {
+                console.error('[GAME STATUS UPDATE ANNOUNCEMENT]', err.message);
+            });
+        }
         if (status === 'maintenance' && pendingMaintenanceAnnouncements.has(lockKey)) {
             await sendMaintenanceAnnouncement(guild, gameKey, '', announcementChannel);
             pendingMaintenanceAnnouncements.delete(lockKey);
@@ -978,7 +1041,11 @@ const commands = [
 
 client.once('clientReady', async () => {
     console.log(`[BOT] Conectado como ${client.user.tag}`);
-
+    cleanupExpiredLicenses().catch(err => console.error('[LICENSE CLEANUP ERROR]', err.message));
+    const licenseCleanupTimer = setInterval(() => {
+        cleanupExpiredLicenses().catch(err => console.error('[LICENSE CLEANUP ERROR]', err.message));
+    }, 60 * 60 * 1000);
+    licenseCleanupTimer.unref?.();
     client.user.setPresence({
         activities: [{ name: 'drakostore.xyz | 1 Día Gratis', type: ActivityType.Watching }],
         status: 'online'
