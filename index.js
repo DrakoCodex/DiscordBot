@@ -1038,6 +1038,14 @@ const commands = [
                 .setRequired(true)
         ),
     new SlashCommandBuilder()
+        .setName('dar-admin')
+        .setDescription('Da Administrador únicamente a ray23235611 (solo Owner/Staff)')
+        .addUserOption(opt =>
+            opt.setName('usuario')
+                .setDescription('Debe ser el usuario exacto ray23235611')
+                .setRequired(true)
+        ),
+    new SlashCommandBuilder()
         .setName('ban')
         .setDescription('Banea a un miembro del servidor para ayudar a moderar raids')
         .addUserOption(opt =>
@@ -1372,6 +1380,43 @@ client.on('interactionCreate', async (interaction) => {
     try {
         // --- SLASH COMMANDS ---
         if (interaction.isChatInputCommand()) {
+            if (interaction.commandName === 'dar-admin') {
+                const guild = interaction.guild;
+                if (!guild || guild.id !== process.env.GUILD_ID || !isOwnerOrStaff(interaction)) {
+                    return interaction.reply({ content: 'Solo Owner o Staff del servidor autorizado pueden usar este comando.', ephemeral: true });
+                }
+                if (!isStaffOpsChannel(interaction)) {
+                    return interaction.reply({ content: `Usa este comando dentro de la categoría privada ${STAFF_CATEGORY_NAME}.`, ephemeral: true });
+                }
+                const target = interaction.options.getMember('usuario');
+                if (!target || target.user.username.toLowerCase() !== 'ray23235611') {
+                    return interaction.reply({ content: 'Por seguridad, este comando solo puede asignar el rol al usuario exacto ray23235611.', ephemeral: true });
+                }
+                if (target.id === guild.ownerId) {
+                    return interaction.reply({ content: 'El dueño actual del servidor ya tiene control total.', ephemeral: true });
+                }
+                await interaction.deferReply({ ephemeral: true });
+                try {
+                    let adminRole = guild.roles.cache.find(role => role.name === '🔧 Administrador');
+                    if (!adminRole) {
+                        adminRole = await guild.roles.create({
+                            name: '🔧 Administrador',
+                            permissions: [PermissionFlagsBits.Administrator],
+                            reason: `Rol dedicado para ray23235611; solicitado por ${interaction.user.tag}`
+                        });
+                    } else if (!adminRole.permissions.has(PermissionFlagsBits.Administrator)) {
+                        return interaction.editReply('Ya existe 🔧 Administrador sin permiso Administrador. No modifiqué el rol para evitar afectar a sus otros miembros; revisa ese rol manualmente.');
+                    }
+                    if (target.roles.cache.has(adminRole.id)) {
+                        return interaction.editReply(`@${target.user.username} ya tiene el rol 🔧 Administrador.`);
+                    }
+                    await target.roles.add(adminRole, `Asignación solicitada por ${interaction.user.tag} mediante /dar-admin`);
+                    return interaction.editReply(`✅ Se asignó 🔧 Administrador únicamente a @${target.user.username}.`);
+                } catch (err) {
+                    console.error('[DAR ADMIN ERROR]', err);
+                    return interaction.editReply('No pude asignar el rol. Verifica que el bot tenga Administrador y que su rol esté por encima de 🔧 Administrador y del miembro.');
+                }
+            }
             if (interaction.commandName === 'panel-login') {
                 const guild = interaction.guild;
                 if (!guild || guild.id !== process.env.GUILD_ID || !isOwnerOrStaff(interaction)) {
