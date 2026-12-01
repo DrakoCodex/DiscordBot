@@ -1036,6 +1036,20 @@ const commands = [
                 .setMinValue(1)
                 .setMaxValue(3650)
                 .setRequired(true)
+        ),
+    new SlashCommandBuilder()
+        .setName('ban')
+        .setDescription('Banea a un miembro del servidor para ayudar a moderar raids')
+        .addUserOption(opt =>
+            opt.setName('usuario')
+                .setDescription('Miembro que quieres banear')
+                .setRequired(true)
+        )
+        .addStringOption(opt =>
+            opt.setName('motivo')
+                .setDescription('Motivo del baneo (opcional)')
+                .setMaxLength(300)
+                .setRequired(false)
         )
 ].map(c => c.toJSON());
 
@@ -1631,6 +1645,45 @@ client.on('interactionCreate', async (interaction) => {
                 } catch (err) {
                     console.error('[GENKEY ERROR]', err);
                     return interaction.editReply(`❌ No se pudo generar la key: \`${err.message}\``);
+                }
+            }
+
+            if (interaction.commandName === 'ban') {
+                if (!interaction.guild || interaction.guild.id !== process.env.GUILD_ID || !isOwnerOrStaff(interaction)) {
+                    return interaction.reply({ content: 'Solo Owner o Staff del servidor autorizado pueden usar /ban.', ephemeral: true });
+                }
+                if (!isStaffOpsChannel(interaction)) {
+                    return interaction.reply({ content: `Usa /ban dentro de la categoría privada ${STAFF_CATEGORY_NAME}.`, ephemeral: true });
+                }
+
+                const targetUser = interaction.options.getUser('usuario', true);
+                if (targetUser.id === interaction.user.id || targetUser.id === client.user.id || targetUser.id === interaction.guild.ownerId) {
+                    return interaction.reply({ content: 'No puedes banearte a ti mismo, al bot ni al dueño del servidor.', ephemeral: true });
+                }
+
+                const targetMember = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+                if (!targetMember) {
+                    return interaction.reply({ content: 'Ese usuario no es miembro de este servidor.', ephemeral: true });
+                }
+                if (!isOwner(interaction) && targetMember.roles.cache.some(role => ['👑 Owner', 'Owner', '🛡️ Staff', 'Staff'].includes(role.name))) {
+                    return interaction.reply({ content: 'Staff solo puede banear miembros que no tengan rol Owner o Staff.', ephemeral: true });
+                }
+                if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers) || !targetMember.bannable) {
+                    return interaction.reply({ content: 'No puedo banear a ese miembro: verifica que el bot tenga permiso Ban Members y un rol por encima del objetivo.', ephemeral: true });
+                }
+
+                const reason = interaction.options.getString('motivo')?.trim();
+                await interaction.deferReply({ ephemeral: true });
+                try {
+                    await targetMember.ban({
+                        deleteMessageSeconds: 0,
+                        reason: `${reason || 'Moderación por raid'} | solicitado por ${interaction.user.tag} (${interaction.user.id})`
+                    });
+                    console.log(`[MOD BAN] ${targetUser.id} baneado por ${interaction.user.id} en ${interaction.guild.id}`);
+                    return interaction.editReply(`✅ <@${targetUser.id}> fue baneado.${reason ? ` Motivo: ${reason}` : ''}`);
+                } catch (err) {
+                    console.error('[MOD BAN ERROR]', err.message);
+                    return interaction.editReply('❌ No se pudo completar el baneo. Comprueba los permisos y la jerarquía del bot.');
                 }
             }
 

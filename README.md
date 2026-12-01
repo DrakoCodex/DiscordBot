@@ -60,4 +60,6 @@ Solo Owner puede:
 
 Owner y Staff pueden ejecutar `/genkey` desde la categoría privada. Owner y Staff pueden ejecutar `/update` desde esa categoría; solo Owner puede ejecutar `/setup` y `/setloader`. Staff puede gestionar los canales de la categoría, pero no recibe permisos globales de Administrador.
 
+Owner y Staff pueden usar `/ban usuario:<miembro> motivo:<opcional>` dentro de `🔒 OWNER · STAFF`. El comando solo acepta llamadas del servidor configurado, protege al dueño y al bot, y limita a Staff a banear miembros que no tengan rol Owner o Staff. El bot debe tener permiso de servidor **Ban Members** y su rol debe estar por encima del objetivo; el comando no concede permisos nativos de baneo a Staff.
+
 Owner y Staff pueden aprobar o rechazar pruebas gratuitas, ejecutar `/generarprueba` dentro de un ticket y cerrar tickets. `/revoke` cambia el estado de la licencia a `banned`. `/adddays` aumenta `duration_days` y, si la licencia ya estaba activada, también extiende `expires_at`. Una licencia revocada no se puede ampliar con ese comando.
