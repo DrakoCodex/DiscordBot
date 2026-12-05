@@ -1002,6 +1002,65 @@ const commands = [
         ),
 
     new SlashCommandBuilder()
+        .setName('genkeyticket')
+        .setDescription('Genera una licencia para quien abrió este ticket y le da acceso de cliente')
+        .addStringOption(opt =>
+            opt.setName('juego')
+                .setDescription('Juego para la licencia')
+                .setRequired(true)
+                .addChoices(
+                    { name: 'Free Fire (External)', value: 'free-fire' },
+                    { name: 'Counter-Strike 2 (External)', value: 'cs2' },
+                    { name: 'Roblox (External)', value: 'roblox' },
+                    { name: 'ROB RUN (Kernel)', value: 'robrun' },
+                    { name: 'Minecraft Java (Kernel)', value: 'minecraft' }
+                )
+        )
+        .addIntegerOption(opt =>
+            opt.setName('plan')
+                .setDescription('Duración de la licencia')
+                .setRequired(true)
+                .addChoices(
+                    { name: '1 Día ($1.50 USD)', value: 1 },
+                    { name: '7 Días ($6 USD)', value: 7 },
+                    { name: '30 Días ($12 USD)', value: 30 },
+                    { name: '90 Días ($25 USD)', value: 90 }
+                )
+        ),
+
+    new SlashCommandBuilder()
+        .setName('genkeycliente')
+        .setDescription('Genera una licencia para un cliente y le habilita el chat privado')
+        .addUserOption(opt =>
+            opt.setName('cliente')
+                .setDescription('Cliente al que se entregará la licencia')
+                .setRequired(true)
+        )
+        .addStringOption(opt =>
+            opt.setName('juego')
+                .setDescription('Juego para la licencia')
+                .setRequired(true)
+                .addChoices(
+                    { name: 'Free Fire (External)', value: 'free-fire' },
+                    { name: 'Counter-Strike 2 (External)', value: 'cs2' },
+                    { name: 'Roblox (External)', value: 'roblox' },
+                    { name: 'ROB RUN (Kernel)', value: 'robrun' },
+                    { name: 'Minecraft Java (Kernel)', value: 'minecraft' }
+                )
+        )
+        .addIntegerOption(opt =>
+            opt.setName('plan')
+                .setDescription('Duración de la licencia')
+                .setRequired(true)
+                .addChoices(
+                    { name: '1 Día ($1.50 USD)', value: 1 },
+                    { name: '7 Días ($6 USD)', value: 7 },
+                    { name: '30 Días ($12 USD)', value: 30 },
+                    { name: '90 Días ($25 USD)', value: 90 }
+                )
+        ),
+
+    new SlashCommandBuilder()
         .setName('resethwid')
         .setDescription('Resetea el HWID de una key en Supabase para que el cliente pueda usarla en otra PC')
         .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
@@ -1080,7 +1139,7 @@ client.once('clientReady', async () => {
                 Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID),
                 { body: commands }
             );
-            console.log('[BOT] Slash commands registrados (/setup, /update, /setstatus, /setloader, /generarprueba, /genkey, /resethwid, /revoke, /adddays).');
+            console.log('[BOT] Slash commands registrados (/setup, /update, /setstatus, /setloader, /generarprueba, /genkey, /genkeyticket, /genkeycliente, /resethwid, /revoke, /adddays).');
         } catch (err) {
             console.error('[ERROR] Registrando comandos:', err);
         }
@@ -1272,6 +1331,17 @@ function isDrakoTicketChannel(channel) {
         channel.parent?.name?.includes('COMUNIDAD') &&
         /^(prueba|compra|soporte)-/.test(channel.name || '')
     );
+}
+
+async function grantCustomerRole(guild, userId) {
+    const member = await guild.members.fetch(userId);
+    const role = guild.roles.cache.find(r => ['💎 Clientes', 'Clientes', 'Cliente VIP', 'Cliente'].includes(r.name));
+    if (!role) throw new Error('No existe el rol 💎 Clientes. Ejecuta /setup para sincronizar los roles.');
+    if (!member.roles.cache.has(role.id)) {
+        if (!role.editable) throw new Error('El bot no puede asignar 💎 Clientes. Sube el rol del bot por encima del rol de clientes.');
+        await member.roles.add(role, 'Licencia emitida a cliente');
+    }
+    return member;
 }
 
 async function createTrialTicket(interaction, gameKey) {
@@ -1635,6 +1705,121 @@ client.on('interactionCreate', async (interaction) => {
                     console.error('[GENERARPRUEBA ERROR]', err);
                     return interaction.editReply('❌ No se pudo generar o entregar la prueba. La solicitud se conserva para poder volver a intentarlo; revisa los logs del bot.');
                 }
+            }
+
+            if (interaction.commandName === 'genkeyticket' || interaction.commandName === 'genkeycliente') {
+                if (!isOwnerOrStaff(interaction)) {
+                    return interaction.reply({ content: 'Solo Owner o Staff pueden generar licencias para clientes.', ephemeral: true });
+                }
+
+                const isTicketCommand = interaction.commandName === 'genkeyticket';
+                if (isTicketCommand && !isDrakoTicketChannel(interaction.channel)) {
+                    return interaction.reply({ content: 'Usa /genkeyticket dentro del ticket del cliente.', ephemeral: true });
+                }
+                if (!isTicketCommand && !isStaffOpsChannel(interaction)) {
+                    return interaction.reply({ content: `Usa /genkeycliente dentro de la categoría privada ${STAFF_CATEGORY_NAME}.`, ephemeral: true });
+                }
+
+                const gameKey = interaction.options.getString('juego');
+                const durationDays = interaction.options.getInteger('plan');
+                let targetUser;
+
+                if (isTicketCommand) {
+                    const openerId = getTicketOpenerId(interaction.channel);
+                    if (!openerId) {
+                        return interaction.reply({ content: 'No pude identificar con seguridad quién abrió este ticket. No se generó ninguna licencia.', ephemeral: true });
+                    }
+                    const ticketGame = getTicketGameKey(interaction.channel);
+                    if (ticketGame && ticketGame !== gameKey) {
+                        return interaction.reply({ content: `Este ticket corresponde a **${GAMES[ticketGame].name}**. Elige ese juego para generar la key.`, ephemeral: true });
+                    }
+                    targetUser = await client.users.fetch(openerId).catch(() => null);
+                    if (!targetUser) {
+                        return interaction.reply({ content: 'No pude obtener la cuenta de Discord del autor del ticket.', ephemeral: true });
+                    }
+                } else {
+                    targetUser = interaction.options.getUser('cliente', true);
+                }
+
+                await interaction.deferReply({ ephemeral: true });
+                let license;
+                let loaderUrl;
+                try {
+                    await interaction.guild.members.fetch(targetUser.id);
+                    loaderUrl = await getLoaderUrl(gameKey, interaction.guildId);
+                    license = await createLicenseInSupabase({
+                        gameKey,
+                        durationDays,
+                        discordUserId: targetUser.id
+                    });
+                } catch (err) {
+                    console.error(`[${interaction.commandName.toUpperCase()} ERROR]`, err);
+                    return interaction.editReply(`❌ No se pudo generar la key: \`${err.message}\``);
+                }
+
+                let customerRoleGranted = true;
+                try {
+                    await grantCustomerRole(interaction.guild, targetUser.id);
+                } catch (err) {
+                    customerRoleGranted = false;
+                    console.error('[CUSTOMER ROLE ERROR]', err.message);
+                }
+
+                const game = GAMES[gameKey];
+                const licenseEmbed = new EmbedBuilder()
+                    .setColor(COLOR_GREEN)
+                    .setTitle(`🔑 Licencia generada — ${game.name} (${game.type})`)
+                    .setDescription(
+                        `Hola ${targetUser}, aquí tienes tu licencia:\n\n` +
+                        `**🎮 Juego:** ${game.name} (\`${game.type}\`)\n` +
+                        `**⏳ Plan:** ${PLAN_LABELS[durationDays] || `${durationDays} días`}\n` +
+                        `**🔑 Tu key:**\n\`\`\`${license.key}\`\`\`\n` +
+                        `${loaderUrl ? `**📥 Descargar loader:** ${loaderUrl}` : '**📥 Loader:** Descarga desactivada por Owner.'}\n\n` +
+                        `Los días empiezan a contar al activar la key. Una key solo admite una PC (HWID).`
+                    )
+                    .setFooter({ text: 'DrakoStore • Licencia de cliente' })
+                    .setTimestamp();
+                const licensePayload = {
+                    embeds: [licenseEmbed],
+                    components: getLoaderDownloadComponents(gameKey, loaderUrl)
+                };
+
+                let dmSent = true;
+                try {
+                    await targetUser.send(licensePayload);
+                } catch {
+                    dmSent = false;
+                }
+
+                let ticketDelivery = false;
+                if (isTicketCommand && !dmSent) {
+                    try {
+                        await interaction.channel.send({
+                            content: `${targetUser}, no pude enviarte un DM; aquí está tu licencia:`,
+                            ...licensePayload
+                        });
+                        ticketDelivery = true;
+                    } catch (err) {
+                        console.error('[KEY TICKET DELIVERY ERROR]', err.message);
+                    }
+                }
+
+                const accessMessage = customerRoleGranted
+                    ? 'También recibió el rol 💎 Clientes y acceso al chat privado.'
+                    : '⚠️ La key se generó, pero no pude dar el rol 💎 Clientes. Revisa jerarquía/permisos del bot y asigna el rol manualmente.';
+                const deliveredToUser = dmSent || ticketDelivery;
+                if (deliveredToUser) {
+                    if (isTicketCommand && dmSent) {
+                        await interaction.channel.send(`✅ ${targetUser}, tu key de **${game.name}** fue enviada por DM. ${customerRoleGranted ? 'Ya tienes acceso al chat privado de clientes.' : 'Un Staff debe habilitar tu acceso al chat privado.'}`).catch(() => {});
+                    }
+                    return interaction.editReply(`✅ Key de **${game.name}** generada y entregada a ${targetUser}. ${accessMessage}`);
+                }
+
+                return interaction.editReply({
+                    content: `⚠️ No pude enviar la key por DM${isTicketCommand ? ' ni publicarla en el ticket' : ''}. La key quedó aquí solo visible para Staff; entrégala de forma privada. ${accessMessage}`,
+                    embeds: [licenseEmbed],
+                    components: getLoaderDownloadComponents(gameKey, loaderUrl)
+                });
             }
 
             if (interaction.commandName === 'genkey') {
@@ -2536,8 +2721,44 @@ async function syncServer(guild) {
         ['🔒 STAFF']
     );
     await ensureChannel(guild, 'staff-aprobaciones', ChannelType.GuildText, catStaff.id, { topic: 'Panel privado para aprobar capturas de 1 día gratis' }, stats);
-    await ensureChannel(guild, '🤖｜bot-commands', ChannelType.GuildText, catStaff.id, { topic: 'Comandos privados del bot: /update, /genkey y /setstatus' }, stats);
+    await ensureChannel(guild, '🤖｜bot-commands', ChannelType.GuildText, catStaff.id, { topic: 'Comandos privados: /genkey, /genkeycliente, /genkeyticket en tickets, /generarprueba, /update y /setstatus' }, stats);
     await ensureChannel(guild, '🚀｜staff-updates', ChannelType.GuildText, catStaff.id, { topic: 'Registro interno de cambios y despliegues' }, stats);
+
+    // 7) CHAT PRIVADO PARA CLIENTES CON LICENCIA
+    const clientChatPermissions = [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.EmbedLinks,
+        PermissionFlagsBits.AddReactions
+    ];
+    const clientChatOverwrites = [
+        { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+        ...[roles.owner, roles.staff, roles.clientes].filter(Boolean).map(role => ({
+            id: role.id,
+            allow: clientChatPermissions
+        })),
+        { id: client.user.id, allow: clientChatPermissions }
+    ];
+    const catClients = await ensureCategory(
+        guild,
+        '💎 CLIENTES',
+        clientChatOverwrites,
+        stats,
+        ['🔐 CLIENTES']
+    );
+    await ensureChannel(
+        guild,
+        '💬｜chat-clientes',
+        ChannelType.GuildText,
+        catClients.id,
+        {
+            topic: 'Chat privado para miembros con el rol 💎 Clientes',
+            overwrites: clientChatOverwrites
+        },
+        stats
+    );
 
     await disableThreadCreation(guild);
 

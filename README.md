@@ -4,7 +4,8 @@ Bot diseñado para dejar el código público en GitHub y configurar todo desde *
 
 ## Novedades de la v3.5
 - **Roles con colores y jerarquía automática:** `👑 Owner` rojo (Administrador y auto-asignado al dueño), `🛡️ Staff` morado, `🤝 Partner`, `🤖 Bots` azul (auto-asignado a bots), `💎 Clientes` celeste y `Miembro` negro (`hoist: false`, para no clientes).
-- **Área privada `🔒 OWNER · STAFF`:** solo Owner, Staff y el bot pueden verla. Staff puede gestionar los canales de esa categoría y utilizar `🤖｜bot-commands`; ahí puede ejecutar `/genkey`, `/update` y `/setstatus`. `/setloader`, `/setup`, revocación, ampliación y reseteo de keys siguen reservados al Owner.
+- **Área privada `🔒 OWNER · STAFF`:** solo Owner, Staff y el bot pueden verla. Staff puede gestionar los canales de esa categoría y utilizar `🤖｜bot-commands`; ahí puede ejecutar `/genkey`, `/genkeycliente`, `/update` y `/setstatus`. `/setloader`, `/setup`, revocación, ampliación y reseteo de keys siguen reservados al Owner.
+- **Chat privado de clientes:** la categoría `💎 CLIENTES` y `💬｜chat-clientes` son visibles para los roles `💎 Clientes`, Owner, Staff y el bot. Al emitir una key a un cliente, se asigna `💎 Clientes` para que acceda a ese chat.
 - **Panel de estado dinámico:** el canal `📊｜status` y cada canal de juego muestran el estado guardado en Supabase; Online usa verde, mantenimiento naranja y desactualizado rojo. El emoji del canal y el acento del panel coinciden con el estado. Compra y prueba se desactivan mientras un juego no esté online.
 - **Sin hilos nuevos:** el bot aplica denegaciones de creación de hilos en las categorías y canales sincronizados. Discord siempre permite eludirlo a miembros con `Administrator`.
 - **`/setup` y `/update` idempotentes:** comprueban categorías, roles y canales existentes; sincronizan los paneles y eliminan clones de juegos solo dentro de `🛒 TIENDA · SHOP`, y se ejecutan también al arrancar el bot.
@@ -58,7 +59,7 @@ Solo Owner puede:
 - Ejecutar `/revoke key:<key>` para bloquear una licencia.
 - Ejecutar `/adddays key:<key> dias:<cantidad>` para ampliar una licencia entre 1 y 3650 días.
 
-Owner y Staff pueden ejecutar `/genkey` desde la categoría privada. Owner y Staff pueden ejecutar `/update` desde esa categoría; solo Owner puede ejecutar `/setup` y `/setloader`. Staff puede gestionar los canales de la categoría, pero no recibe permisos globales de Administrador.
+Owner y Staff pueden ejecutar `/genkey` y `/genkeycliente` desde la categoría privada. `/genkeyticket` se ejecuta dentro del ticket del cliente y usa automáticamente a quien lo abrió. Ambos comandos nuevos asignan `💎 Clientes` y entregan la licencia por DM; si el DM falla, `/genkeyticket` la deja en el ticket y `/genkeycliente` muestra la key solo en la respuesta privada a Staff. La categoría `💎 CLIENTES` concede acceso a `💬｜chat-clientes` al rol cliente, además de Owner, Staff y el bot. Owner y Staff pueden ejecutar `/update` desde la categoría privada; solo Owner puede ejecutar `/setup` y `/setloader`. Staff no recibe permisos globales de Administrador.
 
 Owner y Staff pueden usar `/ban usuario:<miembro> motivo:<opcional>` dentro de `🔒 OWNER · STAFF`. El comando solo acepta llamadas del servidor configurado, protege al dueño y al bot, y limita a Staff a banear miembros que no tengan rol Owner o Staff. El bot debe tener permiso de servidor **Ban Members** y su rol debe estar por encima del objetivo; el comando no concede permisos nativos de baneo a Staff.
 
