@@ -12,6 +12,9 @@ const {
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
+    ModalBuilder,
+    TextInputBuilder,
+    TextInputStyle,
     StringSelectMenuBuilder,
     REST,
     Routes,
@@ -665,6 +668,14 @@ const ROLE_CONFIGS = [
         name: '🛡️ Staff',
         legacyNames: ['Staff'],
         color: 0x9B59B6,
+        hoist: true,
+        mentionable: false
+    },
+    {
+        key: 'creator',
+        name: '🎥 Creator',
+        legacyNames: ['Creator', 'Creador', '🎬 Creator'],
+        color: 0xF39C12,
         hoist: true,
         mentionable: false
     },
@@ -1518,7 +1529,7 @@ client.on('interactionCreate', async (interaction) => {
                     `✅ **Sincronización completada (${interaction.commandName === 'setup' ? 'Setup' : 'Update'})**\n` +
                     `• Roles creados: **${summary.rolesCreated}** | verificados/actualizados: **${summary.rolesUpdated}**\n` +
                     `• Canales creados: **${summary.created}** | verificados/actualizados: **${summary.updated}** | duplicados eliminados: **${summary.duplicatesRemoved || 0}**\n` +
-                    `• Jerarquía de roles: **👑 Owner → 🛡️ Staff → 🤝 Partner → 🤖 Bots → 💎 Clientes → Miembro**\n` +
+                    `• Jerarquía de roles: **👑 Owner → 🛡️ Staff → 🎥 Creator → 🤝 Partner → 🤖 Bots → 💎 Clientes → Miembro**\n` +
                     `• Paneles e imágenes actualizados sin duplicados.\n` +
                     `• Bot conectado a **${VOICE_CHANNEL_NAME}**.`
                 );
@@ -1985,6 +1996,92 @@ client.on('interactionCreate', async (interaction) => {
             return interaction.reply({ embeds: [embed], ephemeral: true });
         }
 
+        if (interaction.isButton() && interaction.customId === 'creator_apply') {
+            if (!interaction.guild || interaction.guild.id !== process.env.GUILD_ID) {
+                return interaction.reply({ content: 'La postulación solo está disponible en el servidor oficial.', ephemeral: true });
+            }
+            const modal = new ModalBuilder()
+                .setCustomId('creator_application')
+                .setTitle('Postulación Creator · Creator application');
+            const fields = [
+                ['creator_platform', 'Redes y enlaces / Social links', 'TikTok, YouTube, Twitch, etc. URL(s)', 1000],
+                ['creator_followers', 'Seguidores / Followers', 'Seguidores por plataforma', 150],
+                ['creator_content', 'Contenido reciente / Recent content', 'Enlaces a videos o streams recientes', 1000],
+                ['creator_product', 'Producto probado / Product tried', 'Juego/producto y cuándo lo probaste o compraste', 500],
+                ['creator_discord_age', 'Antigüedad Discord / Account age', 'Confirma que tu cuenta tiene 3 meses o más', 150]
+            ].map(([id, label, placeholder, maxLength]) => new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId(id)
+                    .setLabel(label)
+                    .setPlaceholder(placeholder)
+                    .setStyle(TextInputStyle.Paragraph)
+                    .setRequired(true)
+                    .setMaxLength(maxLength)
+            ));
+            modal.addComponents(...fields);
+            return interaction.showModal(modal);
+        }
+
+        if (interaction.isModalSubmit() && interaction.customId === 'creator_application') {
+            if (!interaction.guild || interaction.guild.id !== process.env.GUILD_ID) {
+                return interaction.reply({ content: 'La postulación solo está disponible en el servidor oficial.', ephemeral: true });
+            }
+            const reviewChannel = interaction.guild.channels.cache.find(ch => ch.name === '📨｜solicitudes-creator' && ch.type === ChannelType.GuildText);
+            if (!reviewChannel) {
+                return interaction.reply({ content: 'No encontré el canal privado de revisión. Avísale a Owner o Staff para que ejecute /update.', ephemeral: true });
+            }
+            const submitted = id => interaction.fields.getTextInputValue(id).trim();
+            const application = new EmbedBuilder()
+                .setColor(0xF39C12)
+                .setTitle('🎥 Nueva postulación Creator')
+                .setDescription(`Solicitante: <@${interaction.user.id}> · ID: ${interaction.user.id}`)
+                .addFields(
+                    { name: 'Redes y enlaces · Social links', value: submitted('creator_platform') },
+                    { name: 'Seguidores · Followers', value: submitted('creator_followers') },
+                    { name: 'Contenido reciente · Recent content', value: submitted('creator_content') },
+                    { name: 'Producto probado/comprado · Product tried/bought', value: submitted('creator_product') },
+                    { name: 'Antigüedad de Discord · Account age', value: submitted('creator_discord_age') }
+                )
+                .setThumbnail(interaction.user.displayAvatarURL())
+                .setTimestamp();
+            const reviewButtons = new ActionRowBuilder().addComponents(
+                new ButtonBuilder().setCustomId(`creator_accept:${interaction.user.id}`).setLabel('Aprobar · Approve').setStyle(ButtonStyle.Success),
+                new ButtonBuilder().setCustomId(`creator_reject:${interaction.user.id}`).setLabel('Rechazar · Reject').setStyle(ButtonStyle.Danger)
+            );
+            await reviewChannel.send({
+                content: `Nueva solicitud Creator de <@${interaction.user.id}>`,
+                embeds: [application],
+                components: [reviewButtons],
+                allowedMentions: { parse: [] }
+            });
+            return interaction.reply({ content: '✅ Tu solicitud se envió a revisión. Owner/Staff te avisará cuando haya una decisión. · Your application was sent for review.', ephemeral: true });
+        }
+
+        if (interaction.isButton() && (interaction.customId.startsWith('creator_accept:') || interaction.customId.startsWith('creator_reject:'))) {
+            if (!interaction.guild || interaction.guild.id !== process.env.GUILD_ID || !isOwnerOrStaff(interaction)) {
+                return interaction.reply({ content: 'Solo Owner o Staff del servidor oficial puede revisar solicitudes Creator.', ephemeral: true });
+            }
+            if (interaction.channel?.name !== '📨｜solicitudes-creator') {
+                return interaction.reply({ content: 'Este control solo funciona en el canal privado de solicitudes.', ephemeral: true });
+            }
+            const [action, targetId] = interaction.customId.split(':');
+            if (action === 'creator_reject') {
+                await interaction.update({ content: `❌ Solicitud rechazada por ${interaction.user}.`, components: [] });
+                const applicant = await client.users.fetch(targetId).catch(() => null);
+                if (applicant) await applicant.send('Tu solicitud para el programa Creator de DrakoStore no fue aprobada esta vez.').catch(() => {});
+                return;
+            }
+            const creatorRole = interaction.guild.roles.cache.find(role => ['🎥 Creator', 'Creator', 'Creador', '🎬 Creator'].includes(role.name));
+            const applicantMember = await interaction.guild.members.fetch(targetId).catch(() => null);
+            if (!creatorRole || !applicantMember || !creatorRole.editable) {
+                return interaction.reply({ content: 'No pude asignar el rol Creator. Verifica que exista y que el rol del bot esté por encima.', ephemeral: true });
+            }
+            await applicantMember.roles.add(creatorRole, `Postulación Creator aprobada por ${interaction.user.tag}`);
+            await interaction.update({ content: `✅ Solicitud aprobada por ${interaction.user}. Se asignó ${creatorRole} a <@${targetId}>.`, components: [] });
+            await applicantMember.send('¡Tu postulación a Creator de DrakoStore fue aprobada! Ya tienes el rol 🎥 Creator.').catch(() => {});
+            return;
+        }
+
         if (interaction.isButton() && interaction.customId === 'info_payments') {
             const embed = new EmbedBuilder()
                 .setColor(COLOR_GREEN)
@@ -2228,7 +2325,7 @@ async function syncRoles(guild, stats) {
         roles[cfg.key] = await ensureRole(guild, cfg, stats);
     }
 
-    // Reordenar jerarquia de arriba hacia abajo: Owner > Staff > Partner > Bots > Clientes > Miembro
+    // Reordenar jerarquia de arriba hacia abajo: Owner > Staff > Creator > Partner > Bots > Clientes > Miembro
     await guild.roles.fetch();
     const botMaxPos = guild.members.me?.roles.highest?.position ?? 1;
     const orderedEditable = ROLE_CONFIGS
@@ -2606,6 +2703,44 @@ function buildStatusOverviewPayload(gameChannels, gameStatuses) {
     };
 }
 
+function buildCreatorPanelPayload() {
+    const bannerUrl = bundledAssetUrl('hdr-creadores.gif');
+    const embed = new EmbedBuilder()
+        .setColor(0xF39C12)
+        .setTitle('🎥 Creadores de contenido · Content creators')
+        .setDescription(
+            '¿Haces videos o streams? Muestra DrakoStore y gana más cuanto más ventas traigas.\n' +
+            'Do you make videos or streams? Show DrakoStore and earn more with every sale you bring.\n\n' +
+            '⚡ **Cómo funciona · How it works**\n' +
+            '1. Postúlate con el botón de abajo. / Apply with the button below.\n' +
+            '2. Si te aprobamos, recibirás el rol **🎥 Creator** y tu enlace/código personal. / If approved, you receive the **🎥 Creator** role and your own link/code.\n' +
+            '3. Tu audiencia compra con descuento y cada venta válida sube tu nivel. / Your audience gets a discount and every valid sale levels you up.\n\n' +
+            '👑 **Niveles · Levels**\n' +
+            '🎥 Creator al aprobar · on approval → **5% de descuento para tu audiencia**\n' +
+            '🥉 Bronze · **3 ventas** → **10%** + key gratis de **7 días**\n' +
+            '🥈 Silver · **6 ventas** → **15%** + key gratis de **30 días**\n' +
+            '🥇 Gold · **12 ventas** → **20%** + key gratis de **30 días**\n' +
+            '-# Los niveles cuentan ventas de los últimos 30 días; si bajan, baja el nivel. 30 días sin ventas puede retirar el rol.\n' +
+            '-# Levels count sales from the last 30 days; if they drop, your level drops. 30 days without sales may remove the role.\n\n' +
+            '✅ **Requisitos · Requirements**\n' +
+            '• **500+ seguidores** y videos o streams recientes / **500+ followers** and recent videos or streams\n' +
+            '• Cuenta de Discord de **3 meses o más** / Discord account **3 months or older**\n' +
+            '• Haber probado o comprado un producto / Tried or bought one of our products\n' +
+            '• Un canal por persona: la key se gana con ventas, no al entrar / One channel per person: keys are earned through sales, not on approval'
+        )
+        .setFooter({ text: 'DrakoStore · Creator Program' });
+    if (bannerUrl) embed.setImage(bannerUrl);
+    return {
+        embeds: [embed],
+        components: [new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId('creator_apply')
+                .setLabel('👑 Postularme · Apply')
+                .setStyle(ButtonStyle.Primary)
+        )]
+    };
+}
+
 async function refreshStatusPanels(guild, gameStatuses, onlyGameKey = null) {
     await guild.channels.fetch();
     const gameChannels = {};
@@ -2695,7 +2830,39 @@ async function syncServer(guild) {
     const chSupport = await ensureChannel(guild, '🎫｜support', ChannelType.GuildText, catComm.id, { readOnly: true, topic: 'Abre ticket de compra, soporte o reclama 1 día gratis' }, stats);
     await ensureChannel(guild, '💬｜general', ChannelType.GuildText, catComm.id, { topic: 'Chat general de la comunidad DrakoStore' }, stats);
 
-    // 6) OWNER · STAFF PRIVADO
+    // 6) PARTNERS · CREATOR PROGRAM
+    const catPartners = await ensureCategory(guild, '🤝 PARTNERS', null, stats);
+    const creatorPanelPermissions = [
+        { id: guild.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+        { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }
+    ];
+    const chCreators = await ensureChannel(
+        guild,
+        '🎥｜creators',
+        ChannelType.GuildText,
+        catPartners.id,
+        { topic: 'Programa de creadores y formulario de postulación', overwrites: creatorPanelPermissions },
+        stats
+    );
+    const creatorReviewPermissions = [
+        { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+        ...[roles.owner, roles.staff].filter(Boolean).map(role => ({
+            id: role.id,
+            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.EmbedLinks]
+        })),
+        { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks] }
+    ];
+    const chCreatorApplications = await ensureChannel(
+        guild,
+        '📨｜solicitudes-creator',
+        ChannelType.GuildText,
+        catPartners.id,
+        { topic: 'Solicitudes Creator visibles solo para Owner, Staff y el bot', overwrites: creatorReviewPermissions },
+        stats
+    );
+    await upsertBotMessage(chCreators, buildCreatorPanelPayload());
+
+    // 7) OWNER · STAFF PRIVADO
     const staffChannelPermissions = [
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.SendMessages,
@@ -2724,7 +2891,7 @@ async function syncServer(guild) {
     await ensureChannel(guild, '🤖｜bot-commands', ChannelType.GuildText, catStaff.id, { topic: 'Comandos privados: /genkey, /genkeycliente, /genkeyticket en tickets, /generarprueba, /update y /setstatus' }, stats);
     await ensureChannel(guild, '🚀｜staff-updates', ChannelType.GuildText, catStaff.id, { topic: 'Registro interno de cambios y despliegues' }, stats);
 
-    // 7) CHAT PRIVADO PARA CLIENTES CON LICENCIA
+    // 8) CHAT PRIVADO PARA CLIENTES CON LICENCIA
     const clientChatPermissions = [
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.SendMessages,

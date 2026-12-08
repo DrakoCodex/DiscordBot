@@ -3,7 +3,8 @@
 Bot diseñado para dejar el código público en GitHub y configurar todo desde **Render (Environment)**.
 
 ## Novedades de la v3.5
-- **Roles con colores y jerarquía automática:** `👑 Owner` rojo (Administrador y auto-asignado al dueño), `🛡️ Staff` morado, `🤝 Partner`, `🤖 Bots` azul (auto-asignado a bots), `💎 Clientes` celeste y `Miembro` negro (`hoist: false`, para no clientes).
+- **Roles con colores y jerarquía automática:** `👑 Owner` rojo (Administrador y auto-asignado al dueño), `🛡️ Staff` morado, `🎥 Creator` naranja (debajo de Staff), `🤝 Partner`, `🤖 Bots` azul (auto-asignado a bots), `💎 Clientes` celeste y `Miembro` negro (`hoist: false`, para no clientes).
+- **Programa Creator en `🤝 PARTNERS`:** `🎥｜creators` muestra el panel bilingüe de niveles/requisitos y el botón para postularse. El formulario se entrega en `📨｜solicitudes-creator`, privado para Owner y Staff; aprobar asigna `🎥 Creator` y rechazar notifica al solicitante. El rol se crea/reordena al iniciar el bot o ejecutar `/update`.
 - **Área privada `🔒 OWNER · STAFF`:** solo Owner, Staff y el bot pueden verla. Staff puede gestionar los canales de esa categoría y utilizar `🤖｜bot-commands`; ahí puede ejecutar `/genkey`, `/genkeycliente`, `/update` y `/setstatus`. `/setloader`, `/setup`, revocación, ampliación y reseteo de keys siguen reservados al Owner.
 - **Chat privado de clientes:** la categoría `💎 CLIENTES` y `💬｜chat-clientes` son visibles para los roles `💎 Clientes`, Owner, Staff y el bot. Al emitir una key a un cliente, se asigna `💎 Clientes` para que acceda a ese chat.
 - **Panel de estado dinámico:** el canal `📊｜status` y cada canal de juego muestran el estado guardado en Supabase; Online usa verde, mantenimiento naranja y desactualizado rojo. El emoji del canal y el acento del panel coinciden con el estado. Compra y prueba se desactivan mientras un juego no esté online.
@@ -29,7 +30,7 @@ Solo el Owner puede ejecutar `/setloader` desde la categoría privada `🔒 OWNE
 La migración `migrations/20261128030000_game_loaders.sql` crea `game_loaders`, activa RLS y limita el acceso de la tabla al rol `service_role`.
 
 ## Imágenes y assets
-Los banners de bienvenida, guía, compra y reglas están incluidos en `assets/` y se sirven desde `/assets/` en el servicio web de Render. Render proporciona la base pública automáticamente; se puede sobrescribir con `PUBLIC_ASSET_BASE_URL`. Las imágenes de productos siguen configurándose con URLs de `.env.example`.
+Los banners de bienvenida, guía, compra, reglas y Creator están incluidos en `assets/` y se sirven desde `/assets/` en el servicio web de Render. Los GIF `hdr-creadores.gif` y `hdr-proyectos.gif` y las capturas de referencia se conservan en esa carpeta. Render proporciona la base pública automáticamente; se puede sobrescribir con `PUBLIC_ASSET_BASE_URL`. Las imágenes de productos siguen configurándose con URLs de `.env.example`.
 
 ## Pruebas gratis y Supabase
 
