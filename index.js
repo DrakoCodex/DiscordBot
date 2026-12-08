@@ -1128,7 +1128,17 @@ const commands = [
                 .setDescription('Motivo del baneo (opcional)')
                 .setMaxLength(300)
                 .setRequired(false)
-        )
+        ),
+    new SlashCommandBuilder()
+        .setName('darrol')
+        .setDescription('Asigna un rol a un miembro (Owner/Staff)')
+        .addUserOption(opt => opt.setName('usuario').setDescription('Miembro que recibirá el rol').setRequired(true))
+        .addRoleOption(opt => opt.setName('rol').setDescription('Rol que quieres asignar').setRequired(true)),
+    new SlashCommandBuilder()
+        .setName('quitarrol')
+        .setDescription('Quita un rol a un miembro (Owner/Staff)')
+        .addUserOption(opt => opt.setName('usuario').setDescription('Miembro al que se le quitará el rol').setRequired(true))
+        .addRoleOption(opt => opt.setName('rol').setDescription('Rol que quieres quitar').setRequired(true))
 ].map(c => c.toJSON());
 
 client.once('clientReady', async () => {
@@ -1150,7 +1160,7 @@ client.once('clientReady', async () => {
                 Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID),
                 { body: commands }
             );
-            console.log('[BOT] Slash commands registrados (/setup, /update, /setstatus, /setloader, /generarprueba, /genkey, /genkeyticket, /genkeycliente, /resethwid, /revoke, /adddays).');
+            console.log('[BOT] Slash commands registrados (/setup, /update, /setstatus, /setloader, /generarprueba, /genkey, /genkeyticket, /genkeycliente, /darrol, /quitarrol, /resethwid, /revoke, /adddays).');
         } catch (err) {
             console.error('[ERROR] Registrando comandos:', err);
         }
@@ -1461,6 +1471,55 @@ client.on('interactionCreate', async (interaction) => {
     try {
         // --- SLASH COMMANDS ---
         if (interaction.isChatInputCommand()) {
+            if (interaction.commandName === 'darrol' || interaction.commandName === 'quitarrol') {
+                const guild = interaction.guild;
+                if (!guild || guild.id !== process.env.GUILD_ID || !isOwnerOrStaff(interaction)) {
+                    return interaction.reply({ content: 'Solo Owner o Staff del servidor oficial puede gestionar roles.', ephemeral: true });
+                }
+                if (!isStaffOpsChannel(interaction)) {
+                    return interaction.reply({ content: `Usa /${interaction.commandName} dentro de ${STAFF_CATEGORY_NAME}.`, ephemeral: true });
+                }
+
+                const targetUser = interaction.options.getUser('usuario', true);
+                const target = await guild.members.fetch(targetUser.id).catch(() => null);
+                const role = interaction.options.getRole('rol', true);
+                const botMember = guild.members.me;
+                if (!target) return interaction.reply({ content: 'Ese usuario no es miembro de este servidor.', ephemeral: true });
+                if (role.id === guild.id || role.managed) {
+                    return interaction.reply({ content: 'No puedes gestionar @everyone ni roles administrados por integraciones/bots.', ephemeral: true });
+                }
+                if (!role.editable || !botMember?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+                    return interaction.reply({ content: 'No puedo gestionar ese rol. Revisa que tenga Manage Roles y que el rol del bot esté por encima del rol seleccionado.', ephemeral: true });
+                }
+                if (target.id === guild.ownerId) {
+                    return interaction.reply({ content: 'Por seguridad, estos comandos no modifican los roles del dueño del servidor.', ephemeral: true });
+                }
+
+                const privilegedRole = role.permissions.has(PermissionFlagsBits.Administrator) ||
+                    ['👑 Owner', 'Owner', '🛡️ Staff', 'Staff', '🔧 Administrador'].includes(role.name);
+                const targetIsPrivileged = target.roles.cache.some(r =>
+                    ['👑 Owner', 'Owner', '🛡️ Staff', 'Staff', '🔧 Administrador'].includes(r.name) ||
+                    r.permissions.has(PermissionFlagsBits.Administrator)
+                );
+                if (privilegedRole || targetIsPrivileged) {
+                    return interaction.reply({ content: 'Por seguridad, estos comandos no pueden asignar/quitar roles Owner, Staff o Administrador ni modificar miembros con esos privilegios.', ephemeral: true });
+                }
+
+                const adding = interaction.commandName === 'darrol';
+                const alreadyHas = target.roles.cache.has(role.id);
+                if ((adding && alreadyHas) || (!adding && !alreadyHas)) {
+                    return interaction.reply({ content: adding ? `${target} ya tiene el rol ${role}.` : `${target} no tiene el rol ${role}.`, ephemeral: true });
+                }
+                try {
+                    if (adding) await target.roles.add(role, `Asignado por ${interaction.user.tag} mediante /darrol`);
+                    else await target.roles.remove(role, `Retirado por ${interaction.user.tag} mediante /quitarrol`);
+                    return interaction.reply({ content: adding ? `✅ Se asignó ${role} a ${target}.` : `✅ Se quitó ${role} a ${target}.`, ephemeral: true });
+                } catch (err) {
+                    console.error(`[ROLE ${adding ? 'ADD' : 'REMOVE'} ERROR]`, err.message);
+                    return interaction.reply({ content: 'No pude actualizar ese rol. Confirma los permisos del bot y su posición en la jerarquía.', ephemeral: true });
+                }
+            }
+
             if (interaction.commandName === 'dar-admin') {
                 const guild = interaction.guild;
                 if (!guild || guild.id !== process.env.GUILD_ID || !isOwnerOrStaff(interaction)) {
@@ -2990,7 +3049,7 @@ async function syncServer(guild) {
         ['🔒 STAFF']
     );
     await ensureChannel(guild, 'staff-aprobaciones', ChannelType.GuildText, catStaff.id, { topic: 'Panel privado para aprobar capturas de 1 día gratis' }, stats);
-    await ensureChannel(guild, '🤖｜bot-commands', ChannelType.GuildText, catStaff.id, { topic: 'Comandos privados: /genkey, /genkeycliente, /genkeyticket en tickets, /generarprueba, /update y /setstatus' }, stats);
+    await ensureChannel(guild, '🤖｜bot-commands', ChannelType.GuildText, catStaff.id, { topic: 'Comandos privados: /darrol, /quitarrol, /genkey, /genkeycliente, /genkeyticket en tickets, /generarprueba, /update y /setstatus' }, stats);
     await ensureChannel(guild, '🚀｜staff-updates', ChannelType.GuildText, catStaff.id, { topic: 'Registro interno de cambios y despliegues' }, stats);
 
     // 8) CHAT PRIVADO PARA CLIENTES CON LICENCIA

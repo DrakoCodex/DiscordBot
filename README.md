@@ -64,4 +64,6 @@ Owner y Staff pueden ejecutar `/genkey` y `/genkeycliente` desde la categoría p
 
 Owner y Staff pueden usar `/ban usuario:<miembro> motivo:<opcional>` dentro de `🔒 OWNER · STAFF`. El comando solo acepta llamadas del servidor configurado, protege al dueño y al bot, y limita a Staff a banear miembros que no tengan rol Owner o Staff. El bot debe tener permiso de servidor **Ban Members** y su rol debe estar por encima del objetivo; el comando no concede permisos nativos de baneo a Staff.
 
+Owner y Staff pueden usar `/darrol usuario:<miembro> rol:<rol>` y `/quitarrol usuario:<miembro> rol:<rol>` desde `🔒 OWNER · STAFF`. Ambos comandos exigen que el bot tenga **Manage Roles** y que el rol del bot esté por encima del rol seleccionado. Por seguridad, no permiten modificar Owner, Staff, Administrator ni a miembros con esos privilegios; tampoco modifican al dueño del servidor ni roles administrados por integraciones.
+
 Owner y Staff pueden aprobar o rechazar pruebas gratuitas, ejecutar `/generarprueba` dentro de un ticket y cerrar tickets. `/revoke` cambia el estado de la licencia a `banned`. `/adddays` aumenta `duration_days` y, si la licencia ya estaba activada, también extiende `expires_at`. Una licencia revocada no se puede ampliar con ese comando.
