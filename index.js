@@ -2373,6 +2373,11 @@ async function ensureRole(guild, cfg, stats) {
     return role;
 }
 
+function memberShouldHaveMiembroRole(member, guild, roles) {
+    return member.id !== guild.ownerId &&
+        ![roles.owner, roles.staff].some(role => role && member.roles.cache.has(role.id));
+}
+
 async function syncRoles(guild, stats) {
     await guild.roles.fetch();
     const roles = {};
@@ -2396,7 +2401,7 @@ async function syncRoles(guild, stats) {
         await guild.roles.setPositions(positionUpdates).catch(() => {});
     }
 
-    // Auto-asignar roles: Owner al dueno, Bots a bots, Miembro (no cliente) a humanos
+    // Auto-asignar roles: Owner al dueno, Bots a bots, Miembro solo a humanos que no sean Owner/Staff
     await guild.members.fetch().catch(() => {});
 
     if (roles.owner && roles.owner.editable) {
@@ -2412,7 +2417,14 @@ async function syncRoles(guild, stats) {
                 await member.roles.add(roles.bots).catch(() => {});
             }
         } else {
-            if (roles.miembro && roles.miembro.editable && !member.roles.cache.has(roles.miembro.id)) {
+            if (!roles.miembro || !roles.miembro.editable) continue;
+            if (!memberShouldHaveMiembroRole(member, guild, roles)) {
+                if (member.roles.cache.has(roles.miembro.id)) {
+                    await member.roles.remove(roles.miembro, 'Owner/Staff no debe tener el rol Miembro').catch(err => {
+                        console.warn(`[ROLES] No se pudo quitar Miembro de ${member.user.tag}: ${err.message}`);
+                    });
+                }
+            } else if (!member.roles.cache.has(roles.miembro.id)) {
                 await member.roles.add(roles.miembro).catch(() => {});
             }
         }
