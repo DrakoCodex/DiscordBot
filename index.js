@@ -1996,6 +1996,62 @@ client.on('interactionCreate', async (interaction) => {
             return interaction.reply({ embeds: [embed], ephemeral: true });
         }
 
+        if (interaction.isButton() && interaction.customId === 'partner_project_apply') {
+            if (!interaction.guild || interaction.guild.id !== process.env.GUILD_ID) {
+                return interaction.reply({ content: 'Las solicitudes de proyectos solo están disponibles en el servidor oficial.', ephemeral: true });
+            }
+            const modal = new ModalBuilder()
+                .setCustomId('partner_project_application')
+                .setTitle('Pedir proyecto · Request project');
+            const fields = [
+                ['project_brand', 'Nombre de marca / Brand name', 'Nombre del proyecto o marca', 150],
+                ['project_game', 'Juego y plataforma / Game & platform', 'Ejemplo: juego y Windows, Android, etc.', 300],
+                ['project_scope', 'Qué necesitas / What you need', 'Loader, panel, bot, overlay u otro', 1000],
+                ['project_branding', 'Logo y colores / Logo & colors', 'Describe o pega el enlace de tus assets', 800],
+                ['project_budget', 'Presupuesto y plazo / Budget & timeline', 'Rango de presupuesto y fecha objetivo', 500]
+            ].map(([id, label, placeholder, maxLength]) => new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId(id)
+                    .setLabel(label)
+                    .setPlaceholder(placeholder)
+                    .setStyle(TextInputStyle.Paragraph)
+                    .setRequired(true)
+                    .setMaxLength(maxLength)
+            ));
+            modal.addComponents(...fields);
+            return interaction.showModal(modal);
+        }
+
+        if (interaction.isModalSubmit() && interaction.customId === 'partner_project_application') {
+            if (!interaction.guild || interaction.guild.id !== process.env.GUILD_ID) {
+                return interaction.reply({ content: 'Las solicitudes de proyectos solo están disponibles en el servidor oficial.', ephemeral: true });
+            }
+            const reviewChannel = interaction.guild.channels.cache.find(ch => ch.name === '📨｜solicitudes-partners' && ch.type === ChannelType.GuildText);
+            if (!reviewChannel) {
+                return interaction.reply({ content: 'No encontré el canal privado de revisión. Avísale a Owner o Staff para que ejecute /update.', ephemeral: true });
+            }
+            const value = id => interaction.fields.getTextInputValue(id).trim() || 'No indicado';
+            const request = new EmbedBuilder()
+                .setColor(0xF39C12)
+                .setTitle('💼 Nueva solicitud de proyecto')
+                .setDescription(`Solicitante: <@${interaction.user.id}> · ID: ${interaction.user.id}`)
+                .addFields(
+                    { name: 'Marca / Brand', value: value('project_brand') },
+                    { name: 'Juego y plataforma / Game & platform', value: value('project_game') },
+                    { name: 'Alcance / Scope', value: value('project_scope') },
+                    { name: 'Marca visual / Branding', value: value('project_branding') },
+                    { name: 'Presupuesto y plazo / Budget & timeline', value: value('project_budget') }
+                )
+                .setThumbnail(interaction.user.displayAvatarURL())
+                .setTimestamp();
+            await reviewChannel.send({
+                content: `Nueva solicitud de proyecto de <@${interaction.user.id}>`,
+                embeds: [request],
+                allowedMentions: { parse: [] }
+            });
+            return interaction.reply({ content: '✅ Tu solicitud se envió a Owner/Staff. Te responderemos con una propuesta por ticket. · Your request was sent to Owner/Staff.', ephemeral: true });
+        }
+
         if (interaction.isButton() && interaction.customId === 'creator_apply') {
             if (!interaction.guild || interaction.guild.id !== process.env.GUILD_ID) {
                 return interaction.reply({ content: 'La postulación solo está disponible en el servidor oficial.', ephemeral: true });
@@ -2704,40 +2760,49 @@ function buildStatusOverviewPayload(gameChannels, gameStatuses) {
 }
 
 function buildCreatorPanelPayload() {
-    const bannerUrl = bundledAssetUrl('hdr-creadores.gif');
-    const embed = new EmbedBuilder()
-        .setColor(0xF39C12)
-        .setTitle('🎥 Creadores de contenido · Content creators')
-        .setDescription(
-            '¿Haces videos o streams? Muestra DrakoStore y gana más cuanto más ventas traigas.\n' +
-            'Do you make videos or streams? Show DrakoStore and earn more with every sale you bring.\n\n' +
-            '⚡ **Cómo funciona · How it works**\n' +
-            '1. Postúlate con el botón de abajo. / Apply with the button below.\n' +
-            '2. Si te aprobamos, recibirás el rol **🎥 Creator** y tu enlace/código personal. / If approved, you receive the **🎥 Creator** role and your own link/code.\n' +
-            '3. Tu audiencia compra con descuento y cada venta válida sube tu nivel. / Your audience gets a discount and every valid sale levels you up.\n\n' +
-            '👑 **Niveles · Levels**\n' +
-            '🎥 Creator al aprobar · on approval → **5% de descuento para tu audiencia**\n' +
-            '🥉 Bronze · **3 ventas** → **10%** + key gratis de **7 días**\n' +
-            '🥈 Silver · **6 ventas** → **15%** + key gratis de **30 días**\n' +
-            '🥇 Gold · **12 ventas** → **20%** + key gratis de **30 días**\n' +
-            '-# Los niveles cuentan ventas de los últimos 30 días; si bajan, baja el nivel. 30 días sin ventas puede retirar el rol.\n' +
-            '-# Levels count sales from the last 30 days; if they drop, your level drops. 30 days without sales may remove the role.\n\n' +
-            '✅ **Requisitos · Requirements**\n' +
-            '• **500+ seguidores** y videos o streams recientes / **500+ followers** and recent videos or streams\n' +
-            '• Cuenta de Discord de **3 meses o más** / Discord account **3 months or older**\n' +
-            '• Haber probado o comprado un producto / Tried or bought one of our products\n' +
-            '• Un canal por persona: la key se gana con ventas, no al entrar / One channel per person: keys are earned through sales, not on approval'
-        )
-        .setFooter({ text: 'DrakoStore · Creator Program' });
-    if (bannerUrl) embed.setImage(bannerUrl);
+    const bannerUrl = bundledAssetUrl('creator-banner.jpg');
+    const components = [];
+    if (bannerUrl) components.push({ type: 12, items: [{ media: { url: bannerUrl } }] });
+    components.push(
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '### 🎥 Creadores de contenido · Content creators\n¿Haces videos o streams? Muestra DrakoStore y gana más cuanto más ventas traigas.\nDo you make videos or streams? Show DrakoStore and earn more with every sale you bring.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**⚡ Cómo funciona · How it works**\n1. Postúlate con el botón de abajo. / Apply with the button below.\n2. Si te aprobamos, recibirás el rol **🎥 Creator** y tu enlace/código personal. / If approved, you receive the **🎥 Creator** role and your own link/code.\n3. Tu audiencia compra con descuento y cada venta válida sube tu nivel. / Your audience gets a discount and every valid sale levels you up.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**👑 Niveles · Levels**\n🎥 Creator al aprobar · on approval → **5% de descuento para tu audiencia**\n🥉 Bronze · **3 ventas** → **10%** + key gratis de **7 días**\n🥈 Silver · **6 ventas** → **15%** + key gratis de **30 días**\n🥇 Gold · **12 ventas** → **20%** + key gratis de **30 días**\n-# Los niveles cuentan ventas de los últimos 30 días; si bajan, baja el nivel. 30 días sin ventas puede retirar el rol.\n-# Levels count sales from the last 30 days; if they drop, your level drops. 30 days without sales may remove the role.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**✅ Requisitos · Requirements**\n• **500+ seguidores** y videos o streams recientes / **500+ followers** and recent videos or streams\n• Cuenta de Discord de **3 meses o más** / Discord account **3 months or older**\n• Haber probado o comprado un producto / Tried or bought one of our products\n• Un canal por persona: la key se gana con ventas, no al entrar / One channel per person: keys are earned through sales, not on approval' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '-# DrakoStore · Creator Program' },
+        { type: 1, components: [{ type: 2, style: 1, label: '👑 Postularme · Apply', custom_id: 'creator_apply' }] }
+    );
     return {
-        embeds: [embed],
-        components: [new ActionRowBuilder().addComponents(
-            new ButtonBuilder()
-                .setCustomId('creator_apply')
-                .setLabel('👑 Postularme · Apply')
-                .setStyle(ButtonStyle.Primary)
-        )]
+        flags: IS_COMPONENTS_V2,
+        components: [{ type: 17, accent_color: 0xF39C12, components }]
+    };
+}
+
+function buildPartnerPanelPayload() {
+    const bannerUrl = bundledAssetUrl('partners-banner.jpg');
+    const components = [];
+    if (bannerUrl) components.push({ type: 12, items: [{ media: { url: bannerUrl } }] });
+    components.push(
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '### 💼 Proyectos personalizados · Your brand\nSoftware a medida para cualquier juego, bajo tu propia marca. / Custom projects for any game, under your own brand.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**🏷️ Qué recibes · What you get**\n• Loader con tu nombre, logo y colores: tus clientes ven tu marca. / A loader with your name, logo and colors: your customers see your brand.\n• Panel de licencias para crear keys, duración y precios a tu medida. / Your own license panel with custom keys, durations and prices.\n• Presencia de Discord personalizada y funciones acordadas en la propuesta. / Custom Discord presence and features agreed in your proposal.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**🛡️ Por qué trabajar con nosotros · Why work with us**\n• Actualizaciones del loader y soporte técnico incluidos según el proyecto. / Loader updates and technical support included as agreed.\n• Infraestructura de licencias y configuración gestionadas para ti. / License infrastructure and setup managed for you.\n• Te enviamos alcance, precio y plazo antes de empezar. / We send scope, price and timeline before work begins.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**🎮 Cualquier juego · Any game**\nCuéntanos el juego y la plataforma: evaluamos loaders, herramientas, overlays y bots compatibles. / Tell us the game and platform: we assess compatible loaders, tools, overlays and bots.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '**⚡ Cómo empezar · How to start**\n1. Pulsa **Pedir proyecto** y cuéntanos qué necesitas. / Tap **Request project** and tell us what you need.\n2. Revisamos la solicitud y te enviamos una propuesta, precio y plazo por ticket. / We review it and send a proposal, price and timeline in a ticket.\n3. Tras tu confirmación, coordinamos logo, marca y entrega. / Once you confirm, we coordinate branding and delivery.' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 1, components: [{ type: 2, style: 1, label: '💼 Pedir proyecto · Request project', custom_id: 'partner_project_apply' }] }
+    );
+    return {
+        flags: IS_COMPONENTS_V2,
+        components: [{ type: 17, accent_color: 0xF39C12, components }]
     };
 }
 
@@ -2844,6 +2909,14 @@ async function syncServer(guild) {
         { topic: 'Programa de creadores y formulario de postulación', overwrites: creatorPanelPermissions },
         stats
     );
+    const chPartnerProjects = await ensureChannel(
+        guild,
+        '💼｜your-brand',
+        ChannelType.GuildText,
+        catPartners.id,
+        { topic: 'Proyectos personalizados y solicitudes de marca propia', overwrites: creatorPanelPermissions },
+        stats
+    );
     const creatorReviewPermissions = [
         { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
         ...[roles.owner, roles.staff].filter(Boolean).map(role => ({
@@ -2860,7 +2933,24 @@ async function syncServer(guild) {
         { topic: 'Solicitudes Creator visibles solo para Owner, Staff y el bot', overwrites: creatorReviewPermissions },
         stats
     );
+    const partnerReviewPermissions = [
+        { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+        ...[roles.owner, roles.staff].filter(Boolean).map(role => ({
+            id: role.id,
+            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.EmbedLinks]
+        })),
+        { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks] }
+    ];
+    await ensureChannel(
+        guild,
+        '📨｜solicitudes-partners',
+        ChannelType.GuildText,
+        catPartners.id,
+        { topic: 'Solicitudes de proyectos visibles solo para Owner, Staff y el bot', overwrites: partnerReviewPermissions },
+        stats
+    );
     await upsertBotMessage(chCreators, buildCreatorPanelPayload());
+    await upsertBotMessage(chPartnerProjects, buildPartnerPanelPayload());
 
     // 7) OWNER · STAFF PRIVADO
     const staffChannelPermissions = [
