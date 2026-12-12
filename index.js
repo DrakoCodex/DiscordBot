@@ -892,6 +892,36 @@ client.rest.on('rateLimited', info => {
     const global = Boolean(info?.global);
     console.warn(`[DISCORD REST RATE LIMIT] scope=${scope} global=${global} retryAfterMs=${retryAfterMs}`);
 });
+const originalDiscordMakeRequest = client.rest.options.makeRequest.bind(client.rest);
+client.rest.options.makeRequest = async (url, init) => {
+    let isGatewayBotRequest = false;
+    try {
+        isGatewayBotRequest = new URL(url).pathname === '/api/v10/gateway/bot';
+    } catch {}
+
+    const startedAt = Date.now();
+    if (isGatewayBotRequest) console.log('[DISCORD REST] gateway/bot request started');
+    try {
+        const response = await originalDiscordMakeRequest(url, init);
+        if (isGatewayBotRequest) {
+            const rawRetryAfter = response.headers?.get?.('retry-after') || '';
+            const retryAfterSec = /^\d+(?:\.\d+)?$/.test(rawRetryAfter) ? String(Number(rawRetryAfter)) : 'none';
+            const rawScope = response.headers?.get?.('x-ratelimit-scope') || '';
+            const scope = ['global', 'shared', 'user'].includes(rawScope) ? rawScope : 'unknown';
+            console.log(`[DISCORD REST] gateway/bot status=${response.status} scope=${scope} retryAfterSec=${retryAfterSec} durationMs=${Date.now() - startedAt}`);
+        }
+        return response;
+    } catch (error) {
+        if (isGatewayBotRequest) {
+            const rawName = String(error?.name || 'Error');
+            const rawCode = String(error?.cause?.code || error?.code || 'unknown');
+            const name = /^[A-Za-z0-9_]{1,40}$/.test(rawName) ? rawName : 'Error';
+            const code = /^[A-Za-z0-9_-]{1,50}$/.test(rawCode) ? rawCode : 'unknown';
+            console.error(`[DISCORD REST REQUEST FAILED] gateway/bot name=${name} code=${code} durationMs=${Date.now() - startedAt}`);
+        }
+        throw error;
+    }
+};
 
 // ==================== 3. CONEXION 24/7 AL CANAL DE VOZ ====================
 function connectToSupportVoice(guild) {
