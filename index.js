@@ -57,6 +57,18 @@ app.get('/', (req, res) => {
     res.status(200).send('DrakoStore Bot v3.6.1 Online 24/7');
 });
 
+app.get('/health', (req, res) => {
+    const discordReady = client.isReady();
+    const guildAvailable = Boolean(process.env.GUILD_ID && client.guilds.cache.has(process.env.GUILD_ID));
+    const healthy = discordReady && guildAvailable;
+    res.status(healthy ? 200 : 503).json({
+        status: healthy ? 'ok' : 'degraded',
+        http: 'ok',
+        discord: discordReady ? 'connected' : 'disconnected',
+        guild: guildAvailable ? 'available' : 'unavailable'
+    });
+});
+
 app.listen(PORT, () => console.log(`[HTTP] Keep-alive activo en puerto ${PORT}`));
 
 // ==================== 2. CONFIGURACION (VIA ENVIRONMENT DE RENDER) ====================
@@ -1469,6 +1481,9 @@ async function createGeneralTicket(interaction, tipo, gameKey = null) {
 // ==================== 8. INTERACCIONES ====================
 client.on('interactionCreate', async (interaction) => {
     try {
+        if (interaction.isChatInputCommand()) {
+            console.log(`[COMMAND RECEIVED] /${interaction.commandName} user=${interaction.user.id} guild=${interaction.guildId || 'DM'}`);
+        }
         // --- SLASH COMMANDS ---
         if (interaction.isChatInputCommand()) {
             if (interaction.commandName === 'darrol' || interaction.commandName === 'quitarrol') {
@@ -1480,19 +1495,20 @@ client.on('interactionCreate', async (interaction) => {
                     return interaction.reply({ content: `Usa /${interaction.commandName} dentro de ${STAFF_CATEGORY_NAME}.`, ephemeral: true });
                 }
 
+                await interaction.deferReply({ ephemeral: true });
                 const targetUser = interaction.options.getUser('usuario', true);
                 const target = await guild.members.fetch(targetUser.id).catch(() => null);
                 const role = interaction.options.getRole('rol', true);
                 const botMember = guild.members.me;
-                if (!target) return interaction.reply({ content: 'Ese usuario no es miembro de este servidor.', ephemeral: true });
+                if (!target) return interaction.editReply('Ese usuario no es miembro de este servidor.');
                 if (role.id === guild.id || role.managed) {
-                    return interaction.reply({ content: 'No puedes gestionar @everyone ni roles administrados por integraciones/bots.', ephemeral: true });
+                    return interaction.editReply('No puedes gestionar @everyone ni roles administrados por integraciones/bots.');
                 }
                 if (!role.editable || !botMember?.permissions.has(PermissionFlagsBits.ManageRoles)) {
-                    return interaction.reply({ content: 'No puedo gestionar ese rol. Revisa que tenga Manage Roles y que el rol del bot esté por encima del rol seleccionado.', ephemeral: true });
+                    return interaction.editReply('No puedo gestionar ese rol. Revisa que tenga Manage Roles y que el rol del bot esté por encima del rol seleccionado.');
                 }
                 if (target.id === guild.ownerId) {
-                    return interaction.reply({ content: 'Por seguridad, estos comandos no modifican los roles del dueño del servidor.', ephemeral: true });
+                    return interaction.editReply('Por seguridad, estos comandos no modifican los roles del dueño del servidor.');
                 }
 
                 const privilegedRole = role.permissions.has(PermissionFlagsBits.Administrator) ||
@@ -1502,21 +1518,21 @@ client.on('interactionCreate', async (interaction) => {
                     r.permissions.has(PermissionFlagsBits.Administrator)
                 );
                 if (privilegedRole || targetIsPrivileged) {
-                    return interaction.reply({ content: 'Por seguridad, estos comandos no pueden asignar/quitar roles Owner, Staff o Administrador ni modificar miembros con esos privilegios.', ephemeral: true });
+                    return interaction.editReply('Por seguridad, estos comandos no pueden asignar/quitar roles Owner, Staff o Administrador ni modificar miembros con esos privilegios.');
                 }
 
                 const adding = interaction.commandName === 'darrol';
                 const alreadyHas = target.roles.cache.has(role.id);
                 if ((adding && alreadyHas) || (!adding && !alreadyHas)) {
-                    return interaction.reply({ content: adding ? `${target} ya tiene el rol ${role}.` : `${target} no tiene el rol ${role}.`, ephemeral: true });
+                    return interaction.editReply(adding ? `${target} ya tiene el rol ${role}.` : `${target} no tiene el rol ${role}.`);
                 }
                 try {
                     if (adding) await target.roles.add(role, `Asignado por ${interaction.user.tag} mediante /darrol`);
                     else await target.roles.remove(role, `Retirado por ${interaction.user.tag} mediante /quitarrol`);
-                    return interaction.reply({ content: adding ? `✅ Se asignó ${role} a ${target}.` : `✅ Se quitó ${role} a ${target}.`, ephemeral: true });
+                    return interaction.editReply(adding ? `✅ Se asignó ${role} a ${target}.` : `✅ Se quitó ${role} a ${target}.`);
                 } catch (err) {
                     console.error(`[ROLE ${adding ? 'ADD' : 'REMOVE'} ERROR]`, err.message);
-                    return interaction.reply({ content: 'No pude actualizar ese rol. Confirma los permisos del bot y su posición en la jerarquía.', ephemeral: true });
+                    return interaction.editReply('No pude actualizar ese rol. Confirma los permisos del bot y su posición en la jerarquía.');
                 }
             }
 
@@ -1961,19 +1977,19 @@ client.on('interactionCreate', async (interaction) => {
                     return interaction.reply({ content: 'No puedes banearte a ti mismo, al bot ni al dueño del servidor.', ephemeral: true });
                 }
 
-                const targetMember = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
-                if (!targetMember) {
-                    return interaction.reply({ content: 'Ese usuario no es miembro de este servidor.', ephemeral: true });
-                }
-                if (!isOwner(interaction) && targetMember.roles.cache.some(role => ['👑 Owner', 'Owner', '🛡️ Staff', 'Staff'].includes(role.name))) {
-                    return interaction.reply({ content: 'Staff solo puede banear miembros que no tengan rol Owner o Staff.', ephemeral: true });
-                }
-                if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers) || !targetMember.bannable) {
-                    return interaction.reply({ content: 'No puedo banear a ese miembro: verifica que el bot tenga permiso Ban Members y un rol por encima del objetivo.', ephemeral: true });
-                }
-
                 const reason = interaction.options.getString('motivo')?.trim();
                 await interaction.deferReply({ ephemeral: true });
+                const targetMember = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+                if (!targetMember) {
+                    return interaction.editReply('Ese usuario no es miembro de este servidor.');
+                }
+                if (!isOwner(interaction) && targetMember.roles.cache.some(role => ['👑 Owner', 'Owner', '🛡️ Staff', 'Staff'].includes(role.name))) {
+                    return interaction.editReply('Staff solo puede banear miembros que no tengan rol Owner o Staff.');
+                }
+                if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers) || !targetMember.bannable) {
+                    return interaction.editReply('No puedo banear a ese miembro: verifica que el bot tenga permiso Ban Members y un rol por encima del objetivo.');
+                }
+
                 try {
                     await targetMember.ban({
                         deleteMessageSeconds: 0,
@@ -2037,6 +2053,13 @@ client.on('interactionCreate', async (interaction) => {
                     console.error('[ADDDAYS ERROR]', err);
                     return interaction.editReply('❌ No se pudo ampliar la licencia. Comprueba que exista y no esté revocada.');
                 }
+            }
+
+            if (!interaction.replied && !interaction.deferred) {
+                return interaction.reply({
+                    content: 'Este comando no tiene un handler activo en esta versión del bot. Avisa al Owner para sincronizar los comandos.',
+                    ephemeral: true
+                });
             }
         }
 
@@ -2387,6 +2410,18 @@ client.on('interactionCreate', async (interaction) => {
         }
     } catch (err) {
         console.error('[ERROR INTERACCION]', err);
+        if (interaction.isChatInputCommand() && interaction.isRepliable()) {
+            const errorReply = { content: '❌ El comando encontró un error inesperado. El equipo quedó notificado; vuelve a intentarlo en un momento.' };
+            try {
+                if (interaction.deferred) {
+                    await interaction.editReply(errorReply);
+                } else if (!interaction.replied) {
+                    await interaction.reply({ ...errorReply, ephemeral: true });
+                }
+            } catch (replyErr) {
+                console.error('[ERROR RESPUESTA COMANDO]', replyErr.message);
+            }
+        }
     }
 });
 
@@ -3319,4 +3354,14 @@ async function syncServer(guild) {
     return stats;
 }
 
-client.login(process.env.DISCORD_TOKEN);
+client.on('error', err => console.error('[DISCORD CLIENT ERROR]', err));
+client.on('shardDisconnect', (event, shardId) => {
+    console.warn(`[DISCORD GATEWAY] shard=${shardId} disconnected code=${event?.code ?? 'unknown'} reason=${event?.reason || 'none'}`);
+});
+client.on('shardReconnecting', shardId => console.warn(`[DISCORD GATEWAY] shard=${shardId} reconnecting`));
+client.on('shardReady', shardId => console.log(`[DISCORD GATEWAY] shard=${shardId} ready`));
+
+client.login(process.env.DISCORD_TOKEN).catch(err => {
+    console.error('[DISCORD LOGIN FAILED]', err);
+    process.exitCode = 1;
+});
