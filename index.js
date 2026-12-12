@@ -71,6 +71,16 @@ app.get('/health', (req, res) => {
 
 app.listen(PORT, () => console.log(`[HTTP] Keep-alive activo en puerto ${PORT}`));
 
+function logSafeError(scope, error) {
+    const name = error?.name || 'Error';
+    const code = error?.code ? ` code=${String(error.code)}` : '';
+    const message = String(error?.message || error || 'Error desconocido')
+        .split('\n')[0]
+        .replace(/https?:\/\/[^\s]+/gi, '[URL redactada]')
+        .slice(0, 300);
+    console.error(`[${scope}] ${name}${code}: ${message}`);
+}
+
 // ==================== 2. CONFIGURACION (VIA ENVIRONMENT DE RENDER) ====================
 const COLOR_GREEN = 0x00E87B;
 const WEB_URL = (process.env.WEB_URL || 'https://drakostore.xyz').replace(/\/$/, '');
@@ -1482,7 +1492,8 @@ async function createGeneralTicket(interaction, tipo, gameKey = null) {
 client.on('interactionCreate', async (interaction) => {
     try {
         if (interaction.isChatInputCommand()) {
-            console.log(`[COMMAND RECEIVED] /${interaction.commandName} user=${interaction.user.id} guild=${interaction.guildId || 'DM'}`);
+            const dispatchDelayMs = Math.max(0, Date.now() - interaction.createdTimestamp);
+            console.log(`[COMMAND RECEIVED] /${interaction.commandName} user=${interaction.user.id} guild=${interaction.guildId || 'DM'} delay=${dispatchDelayMs}ms`);
         }
         // --- SLASH COMMANDS ---
         if (interaction.isChatInputCommand()) {
@@ -2409,7 +2420,7 @@ client.on('interactionCreate', async (interaction) => {
             }
         }
     } catch (err) {
-        console.error('[ERROR INTERACCION]', err);
+        logSafeError('ERROR INTERACCION', err);
         if (interaction.isChatInputCommand() && interaction.isRepliable()) {
             const errorReply = { content: '❌ El comando encontró un error inesperado. El equipo quedó notificado; vuelve a intentarlo en un momento.' };
             try {
@@ -2419,7 +2430,7 @@ client.on('interactionCreate', async (interaction) => {
                     await interaction.reply({ ...errorReply, ephemeral: true });
                 }
             } catch (replyErr) {
-                console.error('[ERROR RESPUESTA COMANDO]', replyErr.message);
+                logSafeError('ERROR RESPUESTA COMANDO', replyErr);
             }
         }
     }
@@ -3354,7 +3365,7 @@ async function syncServer(guild) {
     return stats;
 }
 
-client.on('error', err => console.error('[DISCORD CLIENT ERROR]', err));
+client.on('error', err => logSafeError('DISCORD CLIENT ERROR', err));
 client.on('shardDisconnect', (event, shardId) => {
     console.warn(`[DISCORD GATEWAY] shard=${shardId} disconnected code=${event?.code ?? 'unknown'} reason=${event?.reason || 'none'}`);
 });
