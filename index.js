@@ -3382,6 +3382,28 @@ client.on('shardReconnecting', shardId => console.warn(`[DISCORD GATEWAY] shard=
 client.on('shardReady', shardId => console.log(`[DISCORD GATEWAY] shard=${shardId} ready`));
 client.on('shardError', (err, shardId) => logSafeError(`DISCORD SHARD ERROR shard=${shardId}`, err));
 
+async function probeDiscordGatewayAuth(token) {
+    if (!token) {
+        console.error('[DISCORD AUTH PROBE] token_missing=true');
+        return;
+    }
+    try {
+        const response = await fetch('https://discord.com/api/v10/gateway/bot', {
+            headers: { Authorization: `Bot ${token}` },
+            signal: AbortSignal.timeout(10000)
+        });
+        console.log(`[DISCORD AUTH PROBE] GET gateway/bot status=${response.status}`);
+        await response.body?.cancel().catch(() => {});
+    } catch (error) {
+        const rawName = String(error?.name || 'Error');
+        const rawCode = String(error?.cause?.code || error?.code || 'unknown');
+        const name = /^[A-Za-z0-9_]{1,40}$/.test(rawName) ? rawName : 'Error';
+        const code = /^[A-Za-z0-9_-]{1,50}$/.test(rawCode) ? rawCode : 'unknown';
+        console.error(`[DISCORD AUTH PROBE FAILED] name=${name} code=${code}`);
+    }
+}
+
+probeDiscordGatewayAuth(process.env.DISCORD_TOKEN);
 console.log(`[DISCORD LOGIN] Iniciando cliente; token_configured=${Boolean(process.env.DISCORD_TOKEN)} guild_configured=${Boolean(process.env.GUILD_ID)}.`);
 client.login(process.env.DISCORD_TOKEN).catch(err => {
     logSafeError('DISCORD LOGIN FAILED', err);
