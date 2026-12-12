@@ -61,11 +61,20 @@ app.get('/health', (req, res) => {
     const discordReady = client.isReady();
     const guildAvailable = Boolean(process.env.GUILD_ID && client.guilds.cache.has(process.env.GUILD_ID));
     const healthy = discordReady && guildAvailable;
+    const shards = Array.from(client.ws.shards.values()).map(shard => ({
+        id: shard.id,
+        status: ['Idle', 'Connecting', 'Resuming', 'Ready'][shard.status] || `Unknown(${shard.status})`,
+        pingMs: Number.isFinite(shard.ping) ? shard.ping : null
+    }));
     res.status(healthy ? 200 : 503).json({
         status: healthy ? 'ok' : 'degraded',
         http: 'ok',
         discord: discordReady ? 'connected' : 'disconnected',
-        guild: guildAvailable ? 'available' : 'unavailable'
+        guild: guildAvailable ? 'available' : 'unavailable',
+        tokenConfigured: Boolean(process.env.DISCORD_TOKEN),
+        gatewayShardCount: shards.length,
+        shards,
+        readyAt: client.readyAt?.toISOString() || null
     });
 });
 
@@ -3371,8 +3380,10 @@ client.on('shardDisconnect', (event, shardId) => {
 });
 client.on('shardReconnecting', shardId => console.warn(`[DISCORD GATEWAY] shard=${shardId} reconnecting`));
 client.on('shardReady', shardId => console.log(`[DISCORD GATEWAY] shard=${shardId} ready`));
+client.on('shardError', (err, shardId) => logSafeError(`DISCORD SHARD ERROR shard=${shardId}`, err));
 
+console.log(`[DISCORD LOGIN] Iniciando cliente; token_configured=${Boolean(process.env.DISCORD_TOKEN)} guild_configured=${Boolean(process.env.GUILD_ID)}.`);
 client.login(process.env.DISCORD_TOKEN).catch(err => {
-    console.error('[DISCORD LOGIN FAILED]', err);
+    logSafeError('DISCORD LOGIN FAILED', err);
     process.exitCode = 1;
 });
