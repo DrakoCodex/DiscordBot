@@ -3047,6 +3047,62 @@ async function syncServer(guild) {
         await upsertBotMessage(ch, buildGamePayload(key, g, state));
     }
 
+    // 3.1) FREE SOFTWARE: visible para la comunidad, escritura solo Owner/Staff
+    const freeSoftwarePermissions = [
+        {
+            id: guild.id,
+            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+            deny: [PermissionFlagsBits.SendMessages]
+        },
+        ...[roles.owner, roles.staff].filter(Boolean).map(role => ({
+            id: role.id,
+            allow: [
+                PermissionFlagsBits.ViewChannel,
+                PermissionFlagsBits.ReadMessageHistory,
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.AttachFiles,
+                PermissionFlagsBits.EmbedLinks
+            ]
+        })),
+        {
+            id: client.user.id,
+            allow: [
+                PermissionFlagsBits.ViewChannel,
+                PermissionFlagsBits.ReadMessageHistory,
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.AttachFiles,
+                PermissionFlagsBits.EmbedLinks
+            ]
+        }
+    ];
+    const catFreeSoftware = await ensureCategory(
+        guild,
+        '💾 FREE SOFTWARE',
+        freeSoftwarePermissions,
+        stats
+    );
+    const shopChannelPositions = guild.channels.cache
+        .filter(channel => channel.parentId === catShop.id)
+        .map(channel => channel.position)
+        .filter(Number.isInteger);
+    const shopEndPosition = Math.max(catShop.position, ...shopChannelPositions);
+    if (catFreeSoftware.position !== shopEndPosition + 1) {
+        await catFreeSoftware.setPosition(shopEndPosition + 1).catch(err => {
+            console.warn(`[FREE SOFTWARE] No se pudo colocar la categoría debajo de SHOP: ${err.message}`);
+        });
+    }
+    await ensureChannel(
+        guild,
+        '🆓｜free-software',
+        ChannelType.GuildText,
+        catFreeSoftware.id,
+        {
+            topic: 'Publicaciones de software gratis. Solo Owner y Staff pueden escribir.',
+            overwrites: freeSoftwarePermissions
+        },
+        stats
+    );
+
     // 4) NOVEDADES · NEWS
     const catNews = await ensureCategory(guild, '📢 NOVEDADES · NEWS', null, stats);
     await ensureChannel(guild, '📢｜announcements', ChannelType.GuildText, catNews.id, { readOnly: true, topic: 'Anuncios oficiales de DrakoStore' }, stats);
